@@ -5,6 +5,7 @@ import { ExpenseModel } from "../models/ExpenseModel.js";
 export function ExpenseDeskView({
   expenses,
   policy,
+  committee = [],
   currentActor,
   isApprover,
   onSignExpense,
@@ -103,6 +104,11 @@ export function ExpenseDeskView({
         const isDisbursed = expense.status === "DISBURSED";
         const requiredQuorum = ExpenseModel.getRequiredQuorum(expense, policy);
         const doaTier = ExpenseModel.getDoATier(expense, policy);
+        const validation = ExpenseModel.canUserSign(expense, currentActor, committee, policy);
+        const activeStage =
+          !isDisbursed && expense.signatures.length < doaTier.stages.length
+            ? doaTier.stages[expense.signatures.length]
+            : null;
 
         return (
           <div key={expense.id} className="expense-card">
@@ -264,9 +270,10 @@ export function ExpenseDeskView({
                     alignItems: "center",
                     justifyContent: "space-between",
                     marginTop: "0.5rem",
+                    gap: "1rem",
                   }}
                 >
-                  <div style={{ fontSize: "0.775rem", color: "var(--text-secondary)" }}>
+                  <div style={{ fontSize: "0.775rem", color: "var(--text-secondary)", flex: 1 }}>
                     {isRequester ? (
                       <span style={{ color: "var(--amber-accent)" }}>
                         You submitted this claim. Four-Eyes policy prevents you from approving it.
@@ -274,10 +281,16 @@ export function ExpenseDeskView({
                     ) : isApprover ? (
                       hasSigned ? (
                         <span style={{ color: "var(--emerald-accent)" }}>
-                          You have already signed this claim. Awaiting remaining committee signatures.
+                          ✓ You have already signed this claim. Awaiting remaining committee signatures.
+                        </span>
+                      ) : !validation.allowed ? (
+                        <span style={{ color: "var(--amber-accent)" }}>
+                          🔒 {validation.reason}
                         </span>
                       ) : (
-                        <span>You are authorized to co-sign this transaction with your Tide key.</span>
+                        <span style={{ color: "var(--emerald-accent)" }}>
+                          ✓ You are authorized to sign <strong>Stage {activeStage?.stage}: {activeStage?.label}</strong> with your Tide key.
+                        </span>
                       )
                     ) : (
                       <span style={{ color: "var(--text-muted)" }}>
@@ -288,11 +301,22 @@ export function ExpenseDeskView({
 
                   <button
                     className="btn btn-sign"
-                    disabled={isDisbursed || hasSigned || isRequester || !isApprover}
+                    disabled={isDisbursed || hasSigned || isRequester || !isApprover || !validation.allowed}
                     onClick={() => onSignExpense(expense)}
+                    style={{
+                      opacity: (!isDisbursed && !hasSigned && !isRequester && isApprover && !validation.allowed) ? 0.5 : 1,
+                      cursor: (!isDisbursed && !hasSigned && !isRequester && isApprover && !validation.allowed) ? "not-allowed" : undefined,
+                      whiteSpace: "nowrap",
+                    }}
                   >
                     <KeyIcon className="w-4 h-4" />
-                    Sign with Tide Key ({currentActor.name})
+                    {hasSigned
+                      ? `Signed by ${currentActor.name}`
+                      : validation.allowed
+                        ? `Sign Stage ${activeStage?.stage} with Tide Key (${currentActor.name})`
+                        : validation.isStageGated
+                          ? `Stage ${activeStage?.stage} Locked (${activeStage?.targetRole})`
+                          : `Sign with Tide Key (${currentActor.name})`}
                   </button>
                 </div>
               )}

@@ -70,18 +70,21 @@ export class ExpenseModel {
             stage: 1,
             label: "Financial Audit",
             targetRole: "Chief Financial Officer (CFO)",
+            authorizedActorIds: ["approver-cfo"],
             description: "Review of wire authenticity and cash reserves.",
           },
           {
             stage: 2,
             label: "Compliance & Risk Sign-off",
             targetRole: "CCO / Lead Internal Auditor",
+            authorizedActorIds: ["approver-cco", "approver-auditor"],
             description: "Verification of AML/CFT, Sanctions, and Escrow mandate.",
           },
           {
             stage: 3,
             label: "Executive Ratification",
             targetRole: "Chief Executive Officer (CEO)",
+            authorizedActorIds: ["approver-ceo"],
             description: "Final executive threshold signature to authorize release.",
           },
         ],
@@ -102,12 +105,14 @@ export class ExpenseModel {
             stage: 1,
             label: "Treasury Review",
             targetRole: "Chief Financial Officer (CFO)",
+            authorizedActorIds: ["approver-cfo"],
             description: "Budget allocation and capex verification.",
           },
           {
             stage: 2,
             label: "Governance Co-Signature",
             targetRole: "Compliance / Internal Audit",
+            authorizedActorIds: ["approver-cco", "approver-auditor", "approver-ceo"],
             description: "Vendor procurement validation and contract sign-off.",
           },
         ],
@@ -128,12 +133,14 @@ export class ExpenseModel {
             stage: 1,
             label: "Department Approval",
             targetRole: "Finance Approver (CFO / CCO)",
+            authorizedActorIds: ["approver-cco", "approver-cfo"],
             description: "Operational validation and invoice matching.",
           },
           {
             stage: 2,
             label: "Dual-Control Second Key",
             targetRole: "Committee Co-Signer",
+            authorizedActorIds: ["approver-cfo", "approver-cco", "approver-auditor", "approver-ceo"],
             description: "Independent second-pair of eyes co-signature.",
           },
         ],
@@ -153,13 +160,21 @@ export class ExpenseModel {
           stage: 1,
           label: "Department Lead Review",
           targetRole: "Operations Lead / Approver",
+          authorizedActorIds: [
+            "approver-cfo",
+            "approver-cco",
+            "approver-auditor",
+            "approver-ceo",
+            "requester-alice",
+            "requester-james",
+          ],
           description: "Routine operational sign-off.",
         },
       ],
     };
   }
 
-  static canUserSign(expense, actor, committee) {
+  static canUserSign(expense, actor, committee = [], policy = {}) {
     if (expense.status === ExpenseStatus.DISBURSED) {
       return { allowed: false, reason: "Expense has already been fully disbursed." };
     }
@@ -181,6 +196,21 @@ export class ExpenseModel {
     const alreadySigned = expense.signatures.some((s) => s.approverId === actor.id);
     if (alreadySigned) {
       return { allowed: false, reason: "You have already attached your cryptographic signature to this claim." };
+    }
+
+    // Delegation of Authority (DoA) Sequential Stage Gating
+    const doaTier = ExpenseModel.getDoATier(expense, policy);
+    const currentStageIdx = expense.signatures.length;
+    if (currentStageIdx < doaTier.stages.length) {
+      const activeStage = doaTier.stages[currentStageIdx];
+      if (activeStage.authorizedActorIds && !activeStage.authorizedActorIds.includes(actor.id)) {
+        return {
+          allowed: false,
+          isStageGated: true,
+          activeStage,
+          reason: `DoA Sequential Gating: Stage ${activeStage.stage} (${activeStage.label}) requires ${activeStage.targetRole} sign-off before your stage unlocks.`,
+        };
+      }
     }
 
     return { allowed: true };

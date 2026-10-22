@@ -77,7 +77,7 @@ export class ExpenseController {
 
   static async signExpense({ expense, currentActor, committee, policy, auditLogs, dispatch }) {
     // 1. Verify eligibility via Model
-    const validation = ExpenseModel.canUserSign(expense, currentActor, committee);
+    const validation = ExpenseModel.canUserSign(expense, currentActor, committee, policy);
     if (!validation.allowed) {
       if (validation.isSelfApproval) {
         // Log blocked attempt to audit ledger
@@ -93,6 +93,25 @@ export class ExpenseController {
           actor: currentActor.name,
           action: "BLOCKED_SELF_APPROVAL_ATTEMPT",
           details: `Four-Eyes Violation: Requester ${currentActor.name} attempted to self-approve ${expense.id}. Request was blocked by TideCloak policy.`,
+          hash: blockHash,
+          verified: false,
+        });
+
+        dispatch({ type: "LOG_AUDIT", audit: blockedAudit });
+      } else if (validation.isStageGated) {
+        // Log stage-gate bypass attempt to audit ledger
+        const prevHash = auditLogs[0]?.hash || "GENESIS_BLOCK";
+        const blockHash = await computeChainHash(prevHash, {
+          actor: currentActor.name,
+          action: "BLOCKED_STAGE_GATE_BYPASS",
+          timestamp: new Date().toISOString(),
+          details: `Out-of-order signature attempt on ${expense.id}`,
+        });
+
+        const blockedAudit = AuditModel.createEntry({
+          actor: `${currentActor.name} (${currentActor.title})`,
+          action: "BLOCKED_STAGE_GATE_BYPASS",
+          details: `Delegation of Authority Violation: ${currentActor.name} attempted to bypass Stage ${validation.activeStage?.stage} (${validation.activeStage?.label}). Blocked: sequential workflow requires ${validation.activeStage?.targetRole} first.`,
           hash: blockHash,
           verified: false,
         });

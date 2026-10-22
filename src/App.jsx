@@ -81,6 +81,7 @@ export default function App() {
           <ExpenseDeskView
             expenses={state.expenses}
             policy={state.policy}
+            committee={state.committee}
             currentActor={currentActor}
             isApprover={isApprover}
             onSignExpense={actions.signExpense}

@@ -1,13 +1,13 @@
-# AegisDesk — Dual-Control Expense Desk
+# TideTreasury — Zero-Trust Dual-Control Expense Desk
 
 [![built with TideCloak](https://img.shields.io/badge/built%20with-TideCloak-004B49)](https://tide.org/tidecloak)
 
 ## Project overview
 
-AegisDesk is a zero-trust financial disbursement platform enforcing cryptographic multi-signature quorum on high-value expenses to mathematically eliminate single-admin privilege abuse, emergency bypass fraud, and AI Deepfake CEO scams. Built with TideCloak.
+TideTreasury is a zero-trust financial disbursement platform enforcing cryptographic multi-signature quorum on high-value expenses to mathematically eliminate single-admin privilege abuse, emergency bypass fraud, and AI Deepfake CEO scams. Built with TideCloak.
 
 ### 1. Vision & originality
-Corporate finance relies on policy checklists, but technical superadmins, rogue insiders, and AI Deepfake impostors exploit emergency fast-tracks to bypass dual-control. AegisDesk replaces human trust with threshold cryptography: no disbursement over $5,000 can execute without emergent co-signatures from independent committee keys.
+Corporate finance relies on policy checklists, but technical superadmins, rogue insiders, and AI Deepfake impostors exploit emergency fast-tracks to bypass dual-control. TideTreasury replaces human trust with threshold cryptography: no disbursement over $5,000 can execute without emergent co-signatures from independent committee keys.
 
 ### 2. Trust constraint insight
 Enterprise ERPs suffer from the "Privilege Paradox" and "Urgency Vulnerability". In the 2026 Intesa Sanpaolo case, AI voice cloning mimicked the CEO to trick an executive into transferring €95M (~2,770B VND) under the guise of an "urgent secret M&A deal". Verbal orders and administrative overrides bypass standard checks.

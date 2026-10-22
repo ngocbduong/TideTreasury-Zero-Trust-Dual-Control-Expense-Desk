@@ -13,8 +13,8 @@ export function SecurityBanner() {
           <h3>Emergent Authority Dual-Control Enforcement</h3>
           <p>
             In high-stakes corporate finance, traditional superadmin privileges are a catastrophic single point of failure.
-            AegisDesk replaces god-mode credentials with TideCloak threshold cryptography: disbursements over $5,000 require
-            a strict 2-of-3 quorum, the requester cannot approve their own claim, and admins cannot self-escalate to bypass committee rules.
+            TideTreasury replaces god-mode credentials with TideCloak threshold cryptography: disbursements require
+            strict multi-signature quorums, requesters cannot approve their own claims, and admins cannot self-escalate to bypass committee rules.
           </p>
         </div>
       </div>

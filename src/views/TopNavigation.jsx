@@ -25,9 +25,9 @@ export function TopNavigation({
         <div>
           <h1 className="brand-title">
             <ShieldCheckIcon className="w-5 h-5 text-teal" />
-            AegisDesk
+            TideTreasury
           </h1>
-          <p className="brand-subtitle">Dual-Control Expense Desk with Emergent Authority Quorum</p>
+          <p className="brand-subtitle">Zero-Trust Dual-Control Expense Desk with Emergent Authority Quorum</p>
         </div>
       </div>
 

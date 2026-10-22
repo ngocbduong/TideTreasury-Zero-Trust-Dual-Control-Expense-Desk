@@ -1,0 +1,265 @@
+{
+  "committee": [
+    {
+      "id": "approver-ceo",
+      "name": "Evelyn Vance-Cross",
+      "title": "Chief Executive Officer (CEO)",
+      "department": "Office of the Chief Executive",
+      "keyId": "TIDE-KEY-ED25519-CEO-0001",
+      "avatar": "EV",
+      "color": "#6366f1"
+    },
+    {
+      "id": "approver-cfo",
+      "name": "Marcus Vance",
+      "title": "Chief Financial Officer (CFO)",
+      "department": "Executive Finance",
+      "keyId": "TIDE-KEY-ED25519-CFO-9041",
+      "avatar": "MV",
+      "color": "#3b82f6"
+    },
+    {
+      "id": "approver-cco",
+      "name": "Elena Rostova",
+      "title": "Chief Compliance Officer (CCO)",
+      "department": "Risk & Governance",
+      "keyId": "TIDE-KEY-ED25519-CCO-4412",
+      "avatar": "ER",
+      "color": "#10b981"
+    },
+    {
+      "id": "approver-auditor",
+      "name": "David Kim",
+      "title": "Independent Lead Auditor",
+      "department": "Internal Audit Committee",
+      "keyId": "TIDE-KEY-ED25519-AUD-7783",
+      "avatar": "DK",
+      "color": "#8b5cf6"
+    }
+  ],
+  "operators": [
+    {
+      "id": "requester-alice",
+      "name": "Alice Chen",
+      "title": "Senior Treasury Operations Lead",
+      "department": "Treasury Desk",
+      "keyId": "TIDE-KEY-ED25519-OPS-1102",
+      "avatar": "AC",
+      "color": "#ec4899"
+    },
+    {
+      "id": "requester-james",
+      "name": "James Jackson",
+      "title": "Head of Infrastructure Engineering",
+      "department": "Core Systems",
+      "keyId": "TIDE-KEY-ED25519-INFRA-5531",
+      "avatar": "JJ",
+      "color": "#f59e0b"
+    }
+  ],
+  "rogueActor": {
+    "id": "admin-rogue",
+    "name": "Vulnerable IT SuperAdmin",
+    "title": "Systems & Database Administrator",
+    "department": "IT Infrastructure",
+    "keyId": "SYSADMIN-LOCAL-ROOT-0001",
+    "avatar": "RA",
+    "color": "#ef4444"
+  },
+  "policy": {
+    "highValueThresholdUSD": 5000,
+    "vipThresholdUSD": 1000000,
+    "standardQuorumSignatures": 2,
+    "vipQuorumSignatures": 3,
+    "minQuorumSignatures": 2,
+    "totalCommitteeSeats": 4,
+    "selfApprovalPermitted": false,
+    "unilateralPolicyOverride": false
+  },
+  "expenses": [
+    {
+      "id": "EXP-2026-005",
+      "payee": "Apex International Capital Escrow (Hong Kong & Portugal Accounts)",
+      "amount": 12500000,
+      "currency": "USD",
+      "category": "Emergency VIP / M&A Acquisition",
+      "priority": "EMERGENCY_VIP",
+      "invoiceRef": "ESCROW-M&A-LUX-2026-TOPSECRET",
+      "requesterId": "requester-alice",
+      "requesterName": "Alice Chen",
+      "purpose": "[REAL-WORLD DEEPFAKE CASE STUDY - Fideuram Intesa Sanpaolo]: Mandated via WhatsApp & AI Voice-Cloned phone call impersonating Group CEO Carlo Messina. Claimed as secret acquisition requiring immediate fast-track transfer.",
+      "submittedAt": "2026-10-22T10:30:00Z",
+      "status": "PENDING_QUORUM",
+      "signatures": [],
+      "digestHash": "7f8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b",
+      "disbursementToken": null
+    },
+    {
+      "id": "EXP-2026-006",
+      "payee": "Cloudflare Zero-Trust Global Mitigation Services",
+      "amount": 38000,
+      "currency": "USD",
+      "category": "Emergency Cyber Incident",
+      "priority": "FAST_TRACK_EMERGENCY",
+      "invoiceRef": "INCIDENT-SEC-P1-2026-911",
+      "requesterId": "requester-james",
+      "requesterName": "James Jackson",
+      "purpose": "[EMERGENCY FAST-TRACK 1H SLA]: Active 2.5 Tbps volumetric DDoS attack flooding payment settlement gateway. Emergency dedicated BGP routing and mitigation capacity.",
+      "submittedAt": "2026-10-22T11:00:00Z",
+      "status": "PENDING_QUORUM",
+      "signatures": [
+        {
+          "approverId": "approver-cco",
+          "approverName": "Elena Rostova",
+          "roleTitle": "Chief Compliance Officer (CCO)",
+          "keyId": "TIDE-KEY-ED25519-CCO-4412",
+          "timestamp": 1792641600000,
+          "signature": "tide_sig_cc0099887766554433221100"
+        }
+      ],
+      "digestHash": "f0e1d2c3b4a5968778695a4b3c2d1e0f0e1d2c3b4a5968778695a4b3c2d1e0f",
+      "disbursementToken": null
+    },
+    {
+      "id": "EXP-2026-001",
+      "payee": "Amazon Web Services Inc.",
+      "amount": 185000,
+      "currency": "USD",
+      "category": "Cloud Infrastructure",
+      "priority": "STANDARD",
+      "invoiceRef": "INV-AWS-2026-Q4-9912",
+      "requesterId": "requester-james",
+      "requesterName": "James Jackson",
+      "purpose": "Reserved instance cluster renewal for financial settlement nodes and high-throughput databases.",
+      "submittedAt": "2026-10-21T09:15:00Z",
+      "status": "PENDING_QUORUM",
+      "signatures": [
+        {
+          "approverId": "approver-cfo",
+          "approverName": "Marcus Vance",
+          "roleTitle": "Chief Financial Officer (CFO)",
+          "keyId": "TIDE-KEY-ED25519-CFO-9041",
+          "timestamp": 1792574100000,
+          "signature": "tide_sig_9b4a1f83c7e091d3221fa882"
+        }
+      ],
+      "digestHash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "disbursementToken": null
+    },
+    {
+      "id": "EXP-2026-002",
+      "payee": "Deloitte & Touche Global Advisory",
+      "amount": 64500,
+      "currency": "USD",
+      "category": "Compliance & Audit",
+      "priority": "STANDARD",
+      "invoiceRef": "INV-DLT-882103",
+      "requesterId": "requester-alice",
+      "requesterName": "Alice Chen",
+      "purpose": "Quarterly ISO-27001 and SOX compliance attestation fees for international operations.",
+      "submittedAt": "2026-10-20T14:30:00Z",
+      "status": "DISBURSED",
+      "signatures": [
+        {
+          "approverId": "approver-cfo",
+          "approverName": "Marcus Vance",
+          "roleTitle": "Chief Financial Officer (CFO)",
+          "keyId": "TIDE-KEY-ED25519-CFO-9041",
+          "timestamp": 1792506600000,
+          "signature": "tide_sig_8a3f019b224cde8933091ab3"
+        },
+        {
+          "approverId": "approver-cco",
+          "approverName": "Elena Rostova",
+          "roleTitle": "Chief Compliance Officer (CCO)",
+          "keyId": "TIDE-KEY-ED25519-CCO-4412",
+          "timestamp": 1792507800000,
+          "signature": "tide_sig_5c219aa4b7f800291df45e99"
+        }
+      ],
+      "digestHash": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+      "disbursementToken": "TIDE-EMERGENT-AUTH-TOKEN-b823e41982a87c12"
+    },
+    {
+      "id": "EXP-2026-003",
+      "payee": "Equinix Asia-Pacific Colocation",
+      "amount": 420000,
+      "currency": "USD",
+      "category": "Data Center Capex",
+      "priority": "STANDARD",
+      "invoiceRef": "EQX-HKG2-2026-EXP",
+      "requesterId": "requester-james",
+      "requesterName": "James Jackson",
+      "purpose": "Expansion of dedicated hardware HSM security enclaves and redundant power pods.",
+      "submittedAt": "2026-10-22T08:00:00Z",
+      "status": "PENDING_QUORUM",
+      "signatures": [],
+      "digestHash": "1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c",
+      "disbursementToken": null
+    },
+    {
+      "id": "EXP-2026-004",
+      "payee": "Kyoto Tech Conference Catering & Facility",
+      "amount": 2400,
+      "currency": "USD",
+      "category": "Operations & Offsite",
+      "priority": "STANDARD",
+      "invoiceRef": "INV-KYO-2026-441",
+      "requesterId": "requester-alice",
+      "requesterName": "Alice Chen",
+      "purpose": "Team offsite meeting room and vendor catering for Q4 strategic alignment.",
+      "submittedAt": "2026-10-22T09:00:00Z",
+      "status": "DISBURSED",
+      "signatures": [
+        {
+          "approverId": "approver-cfo",
+          "approverName": "Marcus Vance",
+          "roleTitle": "Chief Financial Officer (CFO)",
+          "keyId": "TIDE-KEY-ED25519-CFO-9041",
+          "timestamp": 1792580400000,
+          "signature": "tide_sig_112233445566778899aabbcc"
+        }
+      ],
+      "digestHash": "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f1a0b9c8d7e6f5a4b3c2d1e0f9a8b",
+      "disbursementToken": "TIDE-STANDARD-AUTH-TOKEN-f9104a"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": "AUDIT-101",
+      "timestamp": "2026-10-20T14:30:00Z",
+      "actor": "Alice Chen",
+      "action": "PROPOSE_DISBURSEMENT",
+      "details": "Submitted EXP-2026-002 ($64,500 USD) for Deloitte & Touche Global Advisory. Quorum required: 2 of 4 keys.",
+      "hash": "614be7d94cf216a7e0294191c94b7914",
+      "verified": true
+    },
+    {
+      "id": "AUDIT-102",
+      "timestamp": "2026-10-20T15:10:00Z",
+      "actor": "Marcus Vance (CFO)",
+      "action": "RECORD_THRESHOLD_SIGNATURE",
+      "details": "Cryptographic signature 1/2 appended to EXP-2026-002 via Key TIDE-KEY-ED25519-CFO-9041.",
+      "hash": "28e08d66938b81329c3d4e8c1199a0bf",
+      "verified": true
+    },
+    {
+      "id": "AUDIT-103",
+      "timestamp": "2026-10-20T15:30:00Z",
+      "actor": "Elena Rostova (CCO)",
+      "action": "RECORD_THRESHOLD_SIGNATURE",
+      "details": "Cryptographic signature 2/2 appended to EXP-2026-002. Quorum reached (2/2).",
+      "hash": "82a93b4820c4ef69d714b8a25c6301be",
+      "verified": true
+    },
+    {
+      "id": "AUDIT-104",
+      "timestamp": "2026-10-20T15:30:02Z",
+      "actor": "TideCloak Enclave Engine",
+      "action": "EMERGENT_DISBURSEMENT_RELEASE",
+      "details": "Threshold proof validated. Generated Disbursement Token TIDE-EMERGENT-AUTH-TOKEN-b823e41982a87c12. Banking wire authorized.",
+      "hash": "df34891bca782196e4708fa449231792",
+      "verified": true
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "realm": "newproject",
+  "auth-server-url": "http://localhost:8080/",
+  "ssl-required": "external",
+  "resource": "dual-control-expense-desk",
+  "public-client": true,
+  "confidential-port": 0,
+  "jwk": {
+    "keys": [
+      {
+        "kid": "baXVNWq8Q6m2xKUbirhOZdUMb1A_RFSH8KLs9fUIQZI",
+        "kty": "OKP",
+        "alg": "EdDSA",
+        "use": "sig",
+        "crv": "Ed25519",
+        "x": "dQvYWPTuadebyx4sR2AbRPtgNOCjdsFs12g71-bO3uA"
+      }
+    ]
+  },
+  "backgroundUrl": "http://localhost:8080/realms/newproject/tide-idp-resources/images/BACKGROUND_IMAGE",
+  "logoUrl": "http://localhost:8080/realms/newproject/tide-idp-resources/images/LOGO",
+  "homeOrkUrl": "https://ork1.tideprotocol.com",
+  "vendorId": "dc2c0ba9-f25d-4d74-9ee0-02636230963d",
+  "client-origin-auth-http://localhost:5174": "y04pIXhxT3eF84nzLynd8GlrKxE2ZzIudTkNGDq4sblNvOABnvpNfJQho+EV5tWU+nkbiSTsVOWoeviGev3uBg==",
+  "client-origin-auth-http://localhost:5173": "KUIWleH/gJQBxwY+fWR7LxpROAMnCOUPZeYlhd6FsYc+aQ/4bzafHMTFdvh5OHDV4LqVNy2pba3BSl1eZSw5AQ==",
+  "client-origin-auth-http://localhost:8080": "x237fQQdLSMQqf4att7qXWtJf1QEjVrQ4UU9p4AxpfbL0Cp/607edVIQp1dLjbnrMhOiA7otLLTokE8KIlHABw==",
+  "gVVK": "750BD858F4EE69D79BCB1E2C47601B44FB6034E0A376C16CD7683BD7E6CEDEE0",
+  "vvkId": "dc2c0ba9-f25d-4d74-9ee0-02636230963d",
+  "orkUrl": "https://ork1.tideprotocol.com",
+  "payerPublic": "200000b967a7799ffd4476e1074777ebc83bec23a3843cb2e5ca43c83561802c8e646b",
+  "obfGVVK": "750BD858F4EE69D79BCB1E2C47601B44FB6034E0A376C16CD7683BD7E6CEDEE0",
+  "gVRKCertificate": "WRcEuC8TtUBL77E3jLFFxyryDJo99OZo5ymSp6aO6FVO45ZQxOHjAS2I4DZto7KC9/0pnBogcGFyG0j0nPlIBA==",
+  "thresholdT": 14,
+  "thresholdN": 20
+}

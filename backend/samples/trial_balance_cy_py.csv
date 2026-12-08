@@ -1,0 +1,12 @@
+account_code,account_name,category,audit_cycle,py_closing,cy_opening,cy_debit,cy_credit,cy_closing
+1000,Cash and Bank,ASSET,Cash & Bank,420000,420000,1950000,1890000,480000
+1200,Accounts Receivable,ASSET,Revenue & AR,380000,380000,2600000,2350000,630000
+1400,Merchandise Inventory,ASSET,Inventory,290000,290000,1500000,1360000,430000
+1600,Property Plant & Equipment,ASSET,Fixed Assets,950000,950000,180000,110000,1020000
+2000,Accounts Payable,LIABILITY,Purchases & AP,310000,310000,1400000,1440000,350000
+2500,Long-Term Bank Loan,LIABILITY,Equity & Financing,500000,500000,80000,80000,500000
+3000,Share Capital & Retained Earnings,EQUITY,Equity & Financing,1230000,1230000,0,480000,1710000
+4000,Product Revenue,REVENUE,Revenue & AR,2100000,0,50000,2675000,2625000
+5000,Cost of Goods Sold,COGS,Inventory,1260000,0,1410000,15000,1395000
+6100,Payroll & Admin OpEx,OPEX,Payroll & OpEx,520000,0,610000,10000,600000
+6200,Marketing & Consulting OpEx,OPEX,Payroll & OpEx,180000,0,630000,0,630000

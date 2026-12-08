@@ -21,6 +21,7 @@ from app.adapters.auth_tidecloak import (
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
 from app.application.pipeline import ApprovalPipeline
+from app.application.planning_svc import PlanningService
 from app.application.scanner_svc import ErpScannerService
 from app.application.services import (
     AuditService,
@@ -91,6 +92,29 @@ class AuditSamplingRequest(BaseModel):
     seed: int = Field(default=42)
 
 
+_SAMPLE_TB_CSV = (
+    "account_code,account_name,category,audit_cycle,py_closing,cy_opening,cy_debit,cy_credit,cy_closing\n"
+    "1000,Cash and Bank,ASSET,Cash & Bank,420000,420000,1950000,1890000,480000\n"
+    "1200,Accounts Receivable,ASSET,Revenue & AR,380000,380000,2600000,2350000,630000\n"
+    "1400,Merchandise Inventory,ASSET,Inventory,290000,290000,1500000,1360000,430000\n"
+    "2000,Accounts Payable,LIABILITY,Purchases & AP,310000,310000,1400000,1440000,350000\n"
+    "4000,Product Revenue,REVENUE,Revenue & AR,2100000,0,50000,2675000,2625000\n"
+    "5000,Cost of Goods Sold,COGS,Inventory,1260000,0,1410000,15000,1395000\n"
+    "6100,Payroll & Admin OpEx,OPEX,Payroll & OpEx,520000,0,610000,10000,600000"
+)
+
+
+class AnalyticalReviewRequest(BaseModel):
+    csv_content: str = Field(
+        ...,
+        min_length=10,
+        max_length=2_000_000,
+        examples=[_SAMPLE_TB_CSV],
+    )
+    benchmark: str = Field(default="revenue", pattern="^(pbt|revenue|total_assets)$")
+    pct_threshold: float = Field(default=15.0, ge=1.0, le=100.0)
+
+
 class AppContainer:
     """Wires concrete adapters into application services (single Composition Root)."""
 
@@ -119,6 +143,7 @@ class AppContainer:
             },
         )
         self.scanner_svc = ErpScannerService(uow_factory=self.uow_factory)
+        self.planning_svc = PlanningService(uow_factory=self.uow_factory)
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -242,6 +267,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return asdict(
             container.scanner_svc.run_audit_statistics(
                 body.csv_content, actor, sample_size=body.sample_size, seed=body.seed
+            )
+        )
+
+    @app.post("/api/planning/analytical-review")
+    def run_analytical_review(body: AnalyticalReviewRequest, actor: Actor = Depends(get_actor)):
+        return asdict(
+            container.planning_svc.run_analytical_review(
+                body.csv_content,
+                actor,
+                benchmark=body.benchmark,
+                pct_threshold=body.pct_threshold,
             )
         )
 

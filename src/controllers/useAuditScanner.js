@@ -32,14 +32,48 @@ BKPF-0015,2026-11-17T14:00:00,USR_CLEAN,VEND-1015,8700.00,EUR,AUTO,Insurance
 BKPF-0015,2026-11-17T14:05:00,USR_CLEAN,VEND-1015,8700.00,EUR,AUTO,Duplicate insurance posting
 BKPF-0018,2026-11-17T14:15:00,USR_CLEAN,VEND-1016,8180.00,EUR,AUTO,Legal (skipped 0016-0017)`;
 
+export const SAMPLE_TRIAL_BALANCE_CSV = `account_code,account_name,category,audit_cycle,py_closing,cy_opening,cy_debit,cy_credit,cy_closing
+1000,Cash and Bank,ASSET,Cash & Bank,420000,420000,1950000,1890000,480000
+1200,Accounts Receivable,ASSET,Revenue & AR,380000,380000,2600000,2350000,630000
+1400,Merchandise Inventory,ASSET,Inventory,290000,290000,1500000,1360000,430000
+1600,Property Plant & Equipment,ASSET,Fixed Assets,950000,950000,180000,110000,1020000
+2000,Accounts Payable,LIABILITY,Purchases & AP,310000,310000,1400000,1440000,350000
+2500,Long-Term Bank Loan,LIABILITY,Equity & Financing,500000,500000,80000,80000,500000
+3000,Share Capital & Retained Earnings,EQUITY,Equity & Financing,1230000,1230000,0,480000,1710000
+4000,Product Revenue,REVENUE,Revenue & AR,2100000,0,50000,2675000,2625000
+5000,Cost of Goods Sold,COGS,Inventory,1260000,0,1410000,15000,1395000
+6100,Payroll & Admin OpEx,OPEX,Payroll & OpEx,520000,0,610000,10000,600000
+6200,Marketing & Consulting OpEx,OPEX,Payroll & OpEx,180000,0,630000,0,630000`;
+
 export function useAuditScanner(actorId) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [planningReport, setPlanningReport] = useState(null);
+  const [benchmark, setBenchmark] = useState("revenue");
+  const [pctThreshold, setPctThreshold] = useState(15);
   const [sodReport, setSodReport] = useState(null);
   const [jetReport, setJetReport] = useState(null);
   const [samplingReport, setSamplingReport] = useState(null);
   const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
+
+  const runPlanningReview = useCallback(
+    async (csvText) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await treasuryApi.runAnalyticalReview(csvText, benchmark, pctThreshold, actorId);
+        const integrity = await treasuryApi.verifyLedger(actorId);
+        setPlanningReport(res);
+        setLedgerIntegrity(integrity);
+      } catch (err) {
+        setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [actorId, benchmark, pctThreshold]
+  );
 
   const runSodScan = useCallback(
     async (csvText) => {
@@ -87,12 +121,13 @@ export function useAuditScanner(actorId) {
       const reader = new FileReader();
       reader.onload = () => {
         const text = String(reader.result || "");
-        if (mode === "sod") runSodScan(text);
+        if (mode === "planning") runPlanningReview(text);
+        else if (mode === "sod") runSodScan(text);
         else runJournalSuite(text);
       };
       reader.readAsText(file, "utf-8");
     },
-    [runSodScan, runJournalSuite]
+    [runPlanningReview, runSodScan, runJournalSuite]
   );
 
   const exportWorkpaper = useCallback(
@@ -109,12 +144,18 @@ export function useAuditScanner(actorId) {
   return {
     loading,
     error,
+    planningReport,
+    benchmark,
+    setBenchmark,
+    pctThreshold,
+    setPctThreshold,
     sodReport,
     jetReport,
     samplingReport,
     ledgerIntegrity,
     sampleSize,
     setSampleSize,
+    runPlanningReview,
     runSodScan,
     runJournalSuite,
     handleFileUpload,

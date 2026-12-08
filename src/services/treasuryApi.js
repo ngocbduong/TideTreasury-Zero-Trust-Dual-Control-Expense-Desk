@@ -49,6 +49,16 @@ export const treasuryApi = {
       actorId,
       body: { csv_content: csvContent, sample_size: sampleSize, seed: 42 },
     }),
+  runAnalyticalReview: (csvContent, benchmark, pctThreshold, actorId) =>
+    apiRequest("/api/planning/analytical-review", {
+      method: "POST",
+      actorId,
+      body: {
+        csv_content: csvContent,
+        benchmark: benchmark || "revenue",
+        pct_threshold: Number(pctThreshold) || 15.0,
+      },
+    }),
   verifyLedger: (actorId) => apiRequest("/api/audit/verify", { actorId }),
   downloadEvidence: async (fmt, actorId) => {
     const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {

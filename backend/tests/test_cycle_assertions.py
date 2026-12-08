@@ -1,4 +1,4 @@
-"""Tests for Step 1: Audit Cycles & Assertions Substantive Testing Engine (ISA 330 / IFRS)."""
+"""Tests for Full-IFRS 12-Cycle Audit & Assertions Substantive Testing Engine (ISA 330 / IFRS)."""
 
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -16,7 +16,7 @@ def _client(tmp_path: Path) -> TestClient:
     return TestClient(app)
 
 
-def test_cycle_assertion_engine_covers_all_7_cycles_and_builds_matrix(tmp_path: Path):
+def test_full_ifrs_12_cycle_engine_covers_bs_pnl_and_cashflow(tmp_path: Path):
     client = _client(tmp_path)
     resp = client.post(
         "/api/audit/cycles/analyze",
@@ -31,43 +31,51 @@ def test_cycle_assertion_engine_covers_all_7_cycles_and_builds_matrix(tmp_path: 
     assert resp.status_code == 200
     data = resp.json()
 
-    assert data["records_analyzed"] == 19
+    assert data["records_analyzed"] == 31
     assert data["performance_materiality"] == 10000.0
-    assert len(data["matrix"]) == 8
+    assert len(data["matrix"]) == 12
 
     rule_ids = {f["rule_id"] for f in data["findings"]}
-    # Verify all 8 cycle-specific substantive tests fired
-    assert "REV-CUTOFF-PREMATURE" in rule_ids
-    assert "REV-POST-YE-REVERSAL" in rule_ids
-    assert "AR-AGING-ECL" in rule_ids
-    assert "AP-3WAY-VARIANCE" in rule_ids
-    assert "AP-3WAY-MISSING" in rule_ids
-    assert "AP-SURL-UNRECORDED" in rule_ids
-    assert "CASH-YE-KITING" in rule_ids
-    assert "CASH-MANUAL-ADJ" in rule_ids
-    assert "CASH-OVERDRAFT-CLASS" in rule_ids
-    assert "INV-NRV-WRITEDOWN" in rule_ids
-    assert "INV-NEGATIVE-QTY" in rule_ids
-    assert "FA-REPAIR-CAPITALIZED" in rule_ids
-    assert "PAY-DUPLICATE-IBAN" in rule_ids
-    assert "LOAN-CURRENT-RECLASS" in rule_ids
-    assert "LOAN-RELATED-PARTY" in rule_ids
-    assert "EQ-UNAPPROVED-MOVEMENT" in rule_ids
-    assert "GL-TOPSIDE-CLOSING" in rule_ids
+    # Verify ALL 12 Full-IFRS cycles fired their substantive tests
+    expected_rules = {
+        "REV-CUTOFF-PREMATURE",
+        "REV-POST-YE-REVERSAL",
+        "AR-AGING-ECL",
+        "AP-3WAY-VARIANCE",
+        "AP-3WAY-MISSING",
+        "AP-SURL-UNRECORDED",
+        "CASH-YE-KITING",
+        "CASH-MANUAL-ADJ",
+        "CASH-OVERDRAFT-CLASS",
+        "INV-NRV-WRITEDOWN",
+        "INV-NEGATIVE-QTY",
+        "FA-REPAIR-CAPITALIZED",
+        "INTANG-RESEARCH-CAP",
+        "INTANG-IMPAIRMENT",
+        "IFRS16-OFF-BALANCE-LEASE",
+        "PAY-DUPLICATE-IBAN",
+        "IAS19-UNACCRUED-BONUS",
+        "IAS37-COOKIE-JAR-REVERSAL",
+        "IAS12-ETR-VARIANCE",
+        "IAS12-DTA-RECOVERABILITY",
+        "LOAN-CURRENT-RECLASS",
+        "LOAN-RELATED-PARTY",
+        "EQ-UNAPPROVED-MOVEMENT",
+        "IAS23-BORROWING-CAP",
+        "FX-CLOSING-RATE",
+        "FX-MANUAL-OCI-MISCLASS",
+        "IAS7-CF-MISCLASS",
+        "IAS7-NONCASH-IN-CF",
+        "IAS7-QOE-CFO-DIVERGENCE",
+        "GL-TOPSIDE-CLOSING",
+    }
+    missing = expected_rules - rule_ids
+    assert not missing, f"Missing expected IFRS rules: {missing}"
 
-    # Verify matrix rollup marks cycles with critical/material issues as FAIL
     matrix_map = {m["audit_cycle"]: m for m in data["matrix"]}
-    assert matrix_map["Revenue & AR"]["status"] == "FAIL"
-    assert matrix_map["Revenue & AR"]["assertion_status"]["Cut-off"] == "FAIL"
-    assert matrix_map["Revenue & AR"]["assertion_status"]["Valuation"] == "FAIL"
-    assert matrix_map["Purchases & AP"]["assertion_status"]["Completeness"] == "FAIL"
-    assert matrix_map["Cash & Bank"]["assertion_status"]["Classification"] == "FAIL"
-    assert matrix_map["Inventory"]["assertion_status"]["Valuation"] == "FAIL"
-    assert matrix_map["Fixed Assets"]["assertion_status"]["Classification"] == "FAIL"
-    assert matrix_map["Payroll & OpEx"]["assertion_status"]["Existence/Occurrence"] == "FAIL"
-    assert matrix_map["Equity & Financing"]["status"] == "FAIL"
-    assert matrix_map["Equity & Financing"]["assertion_status"]["Classification"] == "FAIL"
-    assert matrix_map["GL Closing"]["status"] == "FAIL"
+    for cyc, row in matrix_map.items():
+        assert row["status"] == "FAIL", f"Expected FAIL for {cyc}, got {row['status']}"
+        assert row["fs_scope"] != ""
 
     # Verify immutable ledger logged CYCLE_ASSERTION_AUDIT
     ledger = client.get("/api/audit/ledger", headers={"Authorization": "Bearer token-auditor"}).json()
@@ -80,7 +88,7 @@ def test_cycle_engine_filters_trivial_items_below_ctt(tmp_path: Path):
     client = _client(tmp_path)
     trivial_csv = (
         "doc_number,posting_date,account_code,account_name,audit_cycle,amount,entry_type,counterparty,description,due_date,service_date,po_ref,grn_ref,po_amount,grn_amount,bank_account,unit_cost,nrv,quantity\n"
-        "FA-TINY,2026-10-01,1600,Property Plant & Equipment,Fixed Assets,200,MANUAL,Small Vendor,Minor routine repair,,,,,,,,,,,\n"
+        "FA-TINY,2026-10-01,1600,Property Plant & Equipment,Fixed & Intangible Assets,200,MANUAL,Small Vendor,Minor routine repair,,,,,,,,,,,\n"
         "AR-CLEAN,2026-12-15,1200,Accounts Receivable,Revenue & AR,15000,AUTO,Clean Customer,Current invoice,2027-01-15,,,,,,,,,"
     )
     resp = client.post(
@@ -97,5 +105,5 @@ def test_cycle_engine_filters_trivial_items_below_ctt(tmp_path: Path):
     data = resp.json()
     assert data["findings_count"] == 0
     matrix_map = {m["audit_cycle"]: m for m in data["matrix"]}
-    assert matrix_map["Fixed Assets"]["status"] == "PASS"
+    assert matrix_map["Fixed & Intangible Assets"]["status"] == "PASS"
     assert matrix_map["Revenue & AR"]["status"] == "PASS"

@@ -20,6 +20,7 @@ from app.adapters.auth_tidecloak import (
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
 from app.application.pipeline import ApprovalPipeline
+from app.application.scanner_svc import ErpScannerService
 from app.application.services import (
     AuditService,
     DisbursementService,
@@ -40,6 +41,10 @@ class SubmitExpenseRequest(BaseModel):
     priority: Priority = Priority.STANDARD
     invoice_ref: str = Field(..., min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
+
+
+class CsvScanRequest(BaseModel):
+    csv_content: str = Field(..., min_length=10, max_length=2_000_000)
 
 
 class AppContainer:
@@ -69,6 +74,7 @@ class AppContainer:
                 "csv": CsvEvidenceExporter(),
             },
         )
+        self.scanner_svc = ErpScannerService(uow_factory=self.uow_factory)
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -173,6 +179,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             media_type=ctype,
             headers={"Content-Disposition": f'attachment; filename="{filename}"'},
         )
+
+    @app.post("/api/scanner/sap-sod")
+    def scan_sap_sod(body: CsvScanRequest, actor: Actor = Depends(get_actor)):
+        return asdict(container.scanner_svc.scan_sap_sod(body.csv_content, actor))
+
+    @app.post("/api/scanner/journal-entries")
+    def scan_journal_entries(body: CsvScanRequest, actor: Actor = Depends(get_actor)):
+        return asdict(container.scanner_svc.scan_journal_entries(body.csv_content, actor))
 
     return app
 

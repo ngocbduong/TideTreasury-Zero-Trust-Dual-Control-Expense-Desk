@@ -37,6 +37,7 @@
 | **ISO/IEC 27001 (A.5 / A.8)** | Access Control, Privileged Access & Tamper-Evident Logging | Role-gated committee authority, blocked attempt logging, security HTTP headers (`no-store`, `DENY`) |
 | **EU DORA (Art. 6 / ICT Risk)** | Operational Resilience & Fraud/Social-Engineering Safeguards | `StageGatePolicy` (VIP requires CCO/Auditor), `FraudScreeningEngine` (Split-Tx, Dup Invoice, Off-Hours), Fail-Closed Circuit Breaker |
 | **Big 4 Audit Readiness** | Independent External Audit Evidence | One-click `GET /api/audit/export?fmt=json|csv` with cryptographic root hash & chain verification status |
+| **ISA 240 / SAP GRC (Detective)** | Post-Facto SAP SoD & Journal Entry Testing (JET) | `POST /api/scanner/sap-sod` (USR02/AGR_1251 T-Code conflicts) & `POST /api/scanner/journal-entries` (Weekend/Off-hours, Round Numbers, Split Payouts, Benford's Law) logged immutably to `audit_ledger` |
 
 ---
 
@@ -50,7 +51,7 @@ docker compose up --build -d
 * Backend API & Swagger Docs: **`http://localhost:8000/docs`**
 * TideCloak Console: **`http://localhost:8080`** (`admin` / `password`)
 
-### 2. Run Backend Unit & Red-Team Security Tests (12 Tests)
+### 2. Run Backend Unit, Red-Team & ERP Scanner Tests (14 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt

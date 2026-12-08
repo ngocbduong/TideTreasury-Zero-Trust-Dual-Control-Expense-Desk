@@ -1,0 +1,116 @@
+"""Pure domain models for TideTreasury v2.0 (zero external framework dependencies)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Any, Dict, List, Optional, Tuple
+
+
+class ExpenseStatus(str, Enum):
+    PENDING_REVIEW = "PENDING_REVIEW"
+    FLAGGED_FOR_COMPLIANCE = "FLAGGED_FOR_COMPLIANCE"
+    APPROVED_QUORUM = "APPROVED_QUORUM"
+    DISBURSED = "DISBURSED"
+    REJECTED = "REJECTED"
+    BLOCKED = "BLOCKED"
+
+
+class Priority(str, Enum):
+    STANDARD = "STANDARD"
+    EMERGENCY_VIP = "EMERGENCY_VIP"
+
+
+class Role(str, Enum):
+    CEO = "CEO"
+    CFO = "CFO"
+    CCO = "CCO"
+    AUDITOR = "AUDITOR"
+    OPERATOR = "OPERATOR"
+    SYSADMIN = "SYSADMIN"
+
+
+@dataclass(frozen=True)
+class Actor:
+    id: str
+    name: str
+    role: Role
+    key_id: str
+    department: str = ""
+
+    @property
+    def is_committee(self) -> bool:
+        return self.role in {Role.CEO, Role.CFO, Role.CCO, Role.AUDITOR}
+
+
+@dataclass(frozen=True)
+class SignatureRecord:
+    signer_id: str
+    signer_name: str
+    signer_role: Role
+    key_id: str
+    signature_hex: str
+    signed_at: str
+
+
+@dataclass(frozen=True)
+class RiskFlag:
+    rule_id: str
+    severity: str  # LOW, MEDIUM, HIGH, CRITICAL
+    message: str
+    compliance_ref: str  # e.g. "DORA Art. 6", "ITGC-SoD", "GoBD"
+
+
+@dataclass(frozen=True)
+class PolicyConfig:
+    high_value_threshold_usd: float = 5_000.0
+    vip_threshold_usd: float = 1_000_000.0
+    standard_quorum: int = 2
+    vip_quorum: int = 3
+    split_tx_window_hours: int = 24
+    # SoD conflict pairs: an actor holding role A cannot also perform action/role B
+    sod_conflict_roles: Tuple[Tuple[Role, Role], ...] = (
+        (Role.OPERATOR, Role.AUDITOR),
+        (Role.SYSADMIN, Role.CFO),
+        (Role.SYSADMIN, Role.CEO),
+    )
+
+
+@dataclass
+class Expense:
+    id: str
+    payee: str
+    iban_or_account: str
+    amount: float
+    currency: str
+    category: str
+    priority: Priority
+    invoice_ref: str
+    purpose: str
+    requester_id: str
+    requester_name: str
+    digest_hash: str
+    required_quorum: int
+    status: ExpenseStatus = ExpenseStatus.PENDING_REVIEW
+    signatures: List[SignatureRecord] = field(default_factory=list)
+    risk_flags: List[RiskFlag] = field(default_factory=list)
+    release_token: Optional[str] = None
+    idempotency_key: Optional[str] = None
+    version: int = 1
+    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    seq_id: int
+    timestamp: str
+    actor_id: str
+    actor_name: str
+    action: str
+    expense_id: Optional[str]
+    details: str
+    prev_hash: str
+    entry_hash: str
+    verified: bool = True
+    metadata: Dict[str, Any] = field(default_factory=dict)

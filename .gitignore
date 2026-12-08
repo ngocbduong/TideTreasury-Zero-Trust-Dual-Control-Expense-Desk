@@ -2,3 +2,19 @@ node_modules/
 dist/
 .DS_Store
 *.local
+
+# Python & Backend artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+*.db
+*.sqlite3
+.env
+
+# Local AI agent workspace files
+.agents/
+AGENTS.md
+GEMINI.md

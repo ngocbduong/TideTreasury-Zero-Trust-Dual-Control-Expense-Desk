@@ -1,0 +1,305 @@
+"""SQLite Append-Only Repository & Unit of Work Adapter (GoBD DB-level immutability triggers)."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+from app.domain.ledger import GENESIS_HASH, compute_entry_hash
+from app.domain.models import (
+    AuditEntry,
+    Expense,
+    ExpenseStatus,
+    Priority,
+    RiskFlag,
+    Role,
+    SignatureRecord,
+)
+
+
+_SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS expenses (
+    id TEXT PRIMARY KEY,
+    payee TEXT NOT NULL,
+    iban_or_account TEXT NOT NULL,
+    amount REAL NOT NULL CHECK (amount > 0),
+    currency TEXT NOT NULL,
+    category TEXT NOT NULL,
+    priority TEXT NOT NULL,
+    invoice_ref TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    requester_id TEXT NOT NULL,
+    requester_name TEXT NOT NULL,
+    digest_hash TEXT NOT NULL,
+    required_quorum INTEGER NOT NULL,
+    status TEXT NOT NULL,
+    signatures_json TEXT NOT NULL,
+    risk_flags_json TEXT NOT NULL,
+    release_token TEXT,
+    idempotency_key TEXT UNIQUE,
+    version INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_expenses_iban_created
+    ON expenses (iban_or_account, created_at);
+
+CREATE TABLE IF NOT EXISTS audit_ledger (
+    seq_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp TEXT NOT NULL,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    action TEXT NOT NULL,
+    expense_id TEXT,
+    details TEXT NOT NULL,
+    prev_hash TEXT NOT NULL,
+    entry_hash TEXT NOT NULL,
+    verified INTEGER NOT NULL DEFAULT 1,
+    metadata_json TEXT NOT NULL DEFAULT '{}'
+);
+
+-- Defense-in-depth (GoBD): forbid UPDATE and DELETE on audit_ledger at the database level
+CREATE TRIGGER IF NOT EXISTS trg_audit_ledger_no_update
+BEFORE UPDATE ON audit_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'GoBD Violation: audit_ledger is append-only (UPDATE forbidden)');
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_audit_ledger_no_delete
+BEFORE DELETE ON audit_ledger
+BEGIN
+    SELECT RAISE(ABORT, 'GoBD Violation: audit_ledger is append-only (DELETE forbidden)');
+END;
+"""
+
+
+def init_database(db_path: str | Path) -> None:
+    conn = sqlite3.connect(str(db_path))
+    try:
+        conn.executescript(_SCHEMA_SQL)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def _row_to_expense(row: sqlite3.Row) -> Expense:
+    sigs = [
+        SignatureRecord(
+            signer_id=s["signer_id"],
+            signer_name=s["signer_name"],
+            signer_role=Role(s["signer_role"]),
+            key_id=s["key_id"],
+            signature_hex=s["signature_hex"],
+            signed_at=s["signed_at"],
+        )
+        for s in json.loads(row["signatures_json"])
+    ]
+    flags = [
+        RiskFlag(
+            rule_id=f["rule_id"],
+            severity=f["severity"],
+            message=f["message"],
+            compliance_ref=f["compliance_ref"],
+        )
+        for f in json.loads(row["risk_flags_json"])
+    ]
+    return Expense(
+        id=row["id"],
+        payee=row["payee"],
+        iban_or_account=row["iban_or_account"],
+        amount=row["amount"],
+        currency=row["currency"],
+        category=row["category"],
+        priority=Priority(row["priority"]),
+        invoice_ref=row["invoice_ref"],
+        purpose=row["purpose"],
+        requester_id=row["requester_id"],
+        requester_name=row["requester_name"],
+        digest_hash=row["digest_hash"],
+        required_quorum=row["required_quorum"],
+        status=ExpenseStatus(row["status"]),
+        signatures=sigs,
+        risk_flags=flags,
+        release_token=row["release_token"],
+        idempotency_key=row["idempotency_key"],
+        version=row["version"],
+        created_at=row["created_at"],
+    )
+
+
+class _SQLiteExpenseRepo:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def get_by_id(self, expense_id: str) -> Optional[Expense]:
+        cur = self._conn.execute("SELECT * FROM expenses WHERE id = ?", (expense_id,))
+        row = cur.fetchone()
+        return _row_to_expense(row) if row else None
+
+    def get_by_idempotency_key(self, key: str) -> Optional[Expense]:
+        cur = self._conn.execute("SELECT * FROM expenses WHERE idempotency_key = ?", (key,))
+        row = cur.fetchone()
+        return _row_to_expense(row) if row else None
+
+    def list_all(self) -> List[Expense]:
+        cur = self._conn.execute("SELECT * FROM expenses ORDER BY created_at DESC")
+        return [_row_to_expense(r) for r in cur.fetchall()]
+
+    def save(self, expense: Expense) -> None:
+        sigs_json = json.dumps([
+            {
+                "signer_id": s.signer_id,
+                "signer_name": s.signer_name,
+                "signer_role": s.signer_role.value,
+                "key_id": s.key_id,
+                "signature_hex": s.signature_hex,
+                "signed_at": s.signed_at,
+            }
+            for s in expense.signatures
+        ])
+        flags_json = json.dumps([
+            {
+                "rule_id": f.rule_id,
+                "severity": f.severity,
+                "message": f.message,
+                "compliance_ref": f.compliance_ref,
+            }
+            for f in expense.risk_flags
+        ])
+        self._conn.execute(
+            """
+            INSERT INTO expenses (
+                id, payee, iban_or_account, amount, currency, category, priority,
+                invoice_ref, purpose, requester_id, requester_name, digest_hash,
+                required_quorum, status, signatures_json, risk_flags_json,
+                release_token, idempotency_key, version, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                status = excluded.status,
+                signatures_json = excluded.signatures_json,
+                risk_flags_json = excluded.risk_flags_json,
+                release_token = excluded.release_token,
+                required_quorum = excluded.required_quorum,
+                version = excluded.version
+            """,
+            (
+                expense.id, expense.payee, expense.iban_or_account, expense.amount,
+                expense.currency, expense.category, expense.priority.value,
+                expense.invoice_ref, expense.purpose, expense.requester_id,
+                expense.requester_name, expense.digest_hash, expense.required_quorum,
+                expense.status.value, sigs_json, flags_json, expense.release_token,
+                expense.idempotency_key, expense.version, expense.created_at,
+            ),
+        )
+
+
+class _SQLiteAuditLedgerRepo:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def append(
+        self,
+        *,
+        actor_id: str,
+        actor_name: str,
+        action: str,
+        expense_id: Optional[str],
+        details: str,
+        verified: bool = True,
+        metadata: Optional[Dict[str, Any]] = None,
+    ) -> AuditEntry:
+        cur = self._conn.execute("SELECT seq_id, entry_hash FROM audit_ledger ORDER BY seq_id DESC LIMIT 1")
+        last = cur.fetchone()
+        next_seq = (last["seq_id"] + 1) if last else 1
+        prev_hash = last["entry_hash"] if last else GENESIS_HASH
+        ts = datetime.now(timezone.utc).isoformat()
+        meta = metadata or {}
+        entry_hash = compute_entry_hash(
+            seq_id=next_seq,
+            timestamp=ts,
+            actor_id=actor_id,
+            action=action,
+            expense_id=expense_id,
+            details=details,
+            prev_hash=prev_hash,
+            metadata=meta,
+        )
+        self._conn.execute(
+            """
+            INSERT INTO audit_ledger (
+                seq_id, timestamp, actor_id, actor_name, action, expense_id,
+                details, prev_hash, entry_hash, verified, metadata_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                next_seq, ts, actor_id, actor_name, action, expense_id,
+                details, prev_hash, entry_hash, 1 if verified else 0, json.dumps(meta, sort_keys=True),
+            ),
+        )
+        return AuditEntry(
+            seq_id=next_seq,
+            timestamp=ts,
+            actor_id=actor_id,
+            actor_name=actor_name,
+            action=action,
+            expense_id=expense_id,
+            details=details,
+            prev_hash=prev_hash,
+            entry_hash=entry_hash,
+            verified=verified,
+            metadata=meta,
+        )
+
+    def list_all(self) -> List[AuditEntry]:
+        cur = self._conn.execute("SELECT * FROM audit_ledger ORDER BY seq_id ASC")
+        return [
+            AuditEntry(
+                seq_id=r["seq_id"],
+                timestamp=r["timestamp"],
+                actor_id=r["actor_id"],
+                actor_name=r["actor_name"],
+                action=r["action"],
+                expense_id=r["expense_id"],
+                details=r["details"],
+                prev_hash=r["prev_hash"],
+                entry_hash=r["entry_hash"],
+                verified=bool(r["verified"]),
+                metadata=json.loads(r["metadata_json"] or "{}"),
+            )
+            for r in cur.fetchall()
+        ]
+
+
+class SQLiteUnitOfWork:
+    """Atomic Unit of Work guaranteeing Expense state + Audit Ledger commit together."""
+
+    def __init__(self, db_path: str | Path) -> None:
+        self._db_path = str(db_path)
+        self._conn: Optional[sqlite3.Connection] = None
+
+    def __enter__(self) -> "SQLiteUnitOfWork":
+        self._conn = sqlite3.connect(self._db_path, isolation_level="IMMEDIATE")
+        self._conn.row_factory = sqlite3.Row
+        repo = _SQLiteExpenseRepo(self._conn)
+        self.expenses_read = repo
+        self.expenses_write = repo
+        self.audit_ledger = _SQLiteAuditLedgerRepo(self._conn)
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+        if self._conn is not None:
+            if exc_type is not None:
+                self._conn.rollback()
+            self._conn.close()
+            self._conn = None
+
+    def commit(self) -> None:
+        if self._conn is not None:
+            self._conn.commit()
+
+    def rollback(self) -> None:
+        if self._conn is not None:
+            self._conn.rollback()

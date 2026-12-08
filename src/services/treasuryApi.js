@@ -150,6 +150,14 @@ export const treasuryApi = {
     if (file) fd.append("file", file);
     return apiUpload("/api/vouching/verify", fd, actorId);
   },
+  vouchBatchDocuments: (musSamples, files, actorId) => {
+    const fd = new FormData();
+    fd.append("mus_samples_json", JSON.stringify(musSamples));
+    for (const f of files) {
+      fd.append("files", f);
+    }
+    return apiUpload("/api/vouching/batch", fd, actorId);
+  },
   downloadEvidence: async (fmt, actorId) => {
     const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
       headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },

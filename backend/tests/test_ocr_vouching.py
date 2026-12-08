@@ -94,3 +94,71 @@ def test_vouching_parses_european_number_format_accurately(tmp_path: Path):
     assert data["verdict"] == "MATCHED"
     assert data["extracted"]["total_amount"] == 12450.50
     assert data["extracted"]["invoice_date"] == "2026-11-15"
+    assert len(data["snips"]) >= 3
+    assert all(s["status"] == "MATCHED" and len(s["bbox"]) == 4 for s in data["snips"])
+
+
+def test_vouching_spatial_layout_parser_extracts_multi_column_total():
+    from app.domain.vouching import DocumentVouchingEngine, OcrTextBox
+
+    # Multi-column invoice where "Grand Total" label is in left column and value is in right column on same Y row
+    boxes = [
+        OcrTextBox(text="Invoice No: BKPF-7777", bbox=[0.05, 0.10, 0.35, 0.04], confidence=0.99),
+        OcrTextBox(text="Subtotal", bbox=[0.05, 0.40, 0.20, 0.04], confidence=0.98),
+        OcrTextBox(text="EUR 10,000.00", bbox=[0.70, 0.40, 0.22, 0.04], confidence=0.98),
+        OcrTextBox(text="Grand Total", bbox=[0.05, 0.50, 0.22, 0.04], confidence=0.97),
+        OcrTextBox(text="EUR 11,900.00", bbox=[0.70, 0.50, 0.22, 0.04], confidence=0.82),
+    ]
+    engine = DocumentVouchingEngine()
+    rep = engine.vouch(
+        raw_text="",
+        filename="scan_multi_col.png",
+        ocr_engine="local-rapidocr-onnx",
+        expected_doc_number="BKPF-7777",
+        expected_amount=11900.00,
+        boxes=boxes,
+    )
+    assert rep.verdict == "MATCHED"
+    assert rep.extracted.total_amount == 11900.00
+    assert rep.low_confidence_warning is True  # 0.82 < 0.85 triggers review badge
+    amt_snips = [s for s in rep.snips if s.field_name == "AMOUNT"]
+    assert len(amt_snips) == 1
+    assert amt_snips[0].bbox == [0.70, 0.50, 0.22, 0.04]
+    assert amt_snips[0].status == "MATCHED"
+
+
+def test_batch_vouching_auto_matches_mus_samples_and_flags_missing(tmp_path: Path):
+    import json
+
+    client = _client(tmp_path)
+    mus_samples = [
+        {"doc_number": "BKPF-0001", "amount": 50000.0, "posting_date": "2026-11-14"},
+        {"doc_number": "BKPF-0004", "amount": 8123.45, "posting_date": "2026-11-17"},
+        {"doc_number": "BKPF-0009", "amount": 8340.50, "posting_date": "2026-11-17"},
+    ]
+    inv_1 = b"Invoice No: BKPF-0001\nDate: 2026-11-14\nGrand Total: EUR 44,500.00\n"
+    inv_4 = b"Invoice No: BKPF-0004\nDate: 2026-11-17\nGrand Total: EUR 8,123.45\n"
+
+    resp = client.post(
+        "/api/vouching/batch",
+        headers={"Authorization": "Bearer token-auditor"},
+        data={"mus_samples_json": json.dumps(mus_samples)},
+        files=[
+            ("files", ("inv_bkpf_0001.txt", inv_1, "text/plain")),
+            ("files", ("inv_bkpf_0004.txt", inv_4, "text/plain")),
+        ],
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_samples"] == 3
+    assert data["matched_count"] == 1
+    assert data["mismatch_count"] == 1
+    assert data["missing_support_count"] == 1
+
+    verdicts = {r["expected_doc_number"]: r["verdict"] for r in data["results"]}
+    assert verdicts["BKPF-0004"] == "MATCHED"
+    assert verdicts["BKPF-0001"] == "MISMATCH"
+    assert verdicts["BKPF-0009"] == "MISSING_SUPPORT"
+
+    ledger = client.get("/api/audit/ledger", headers={"Authorization": "Bearer token-auditor"}).json()
+    assert any(e["action"] == "BATCH_DOCUMENT_VOUCHING" for e in ledger)

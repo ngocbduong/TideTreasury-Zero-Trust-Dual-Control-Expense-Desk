@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import asdict
 from pathlib import Path
@@ -486,6 +487,29 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 ocr_text_override=ocr_text_override,
             )
             return asdict(report)
+        except OcrExtractionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    @app.post("/api/vouching/batch")
+    async def vouch_batch_documents(
+        mus_samples_json: str = Form(...),
+        files: List[UploadFile] = File(...),
+        actor: Actor = Depends(get_actor),
+    ):
+        try:
+            samples = json.loads(mus_samples_json)
+            if not isinstance(samples, list) or not samples:
+                raise ValueError("mus_samples_json must be a non-empty JSON array.")
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid mus_samples_json: {exc}") from exc
+
+        docs = []
+        for f in files:
+            raw = await f.read()
+            docs.append((f.filename or "invoice.txt", raw))
+        try:
+            summary = container.vouching_svc.vouch_batch(samples=samples, documents=docs, actor=actor)
+            return asdict(summary)
         except OcrExtractionError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 

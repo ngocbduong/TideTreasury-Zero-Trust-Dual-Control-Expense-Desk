@@ -118,6 +118,8 @@ export function useAuditScanner(actorId) {
   const [expectedPatterns, setExpectedPatterns] = useState([]);
   const [samplingReport, setSamplingReport] = useState(null);
   const [vouchingReport, setVouchingReport] = useState(null);
+  const [vouchPreviewUrl, setVouchPreviewUrl] = useState(null);
+  const [batchVouchingReport, setBatchVouchingReport] = useState(null);
   const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
 
@@ -304,6 +306,11 @@ export function useAuditScanner(actorId) {
     async (params) => {
       setLoading(true);
       setError(null);
+      if (params.file && params.file.type?.startsWith("image/")) {
+        setVouchPreviewUrl(URL.createObjectURL(params.file));
+      } else {
+        setVouchPreviewUrl(null);
+      }
       try {
         const res = await treasuryApi.vouchDocument(params, actorId);
         const integrity = await treasuryApi.verifyLedger(actorId);
@@ -317,6 +324,52 @@ export function useAuditScanner(actorId) {
     },
     [actorId]
   );
+
+  const runBatchVouching = useCallback(
+    async (fileList) => {
+      const files = Array.from(fileList || []);
+      if (files.length === 0) return;
+      const samples =
+        samplingReport?.mus_sample?.selected_docs?.length > 0
+          ? samplingReport.mus_sample.selected_docs
+          : [
+              { doc_number: "BKPF-0001", amount: 50000, posting_date: "2026-11-14" },
+              { doc_number: "BKPF-0004", amount: 8123.45, posting_date: "2026-11-17" },
+              { doc_number: "BKPF-0009", amount: 8340.5, posting_date: "2026-11-17" },
+            ];
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await treasuryApi.vouchBatchDocuments(samples, files, actorId);
+        const integrity = await treasuryApi.verifyLedger(actorId);
+        setBatchVouchingReport(res);
+        if (res.results?.length > 0) {
+          setVouchPreviewUrl(null);
+          setVouchingReport(res.results[0]);
+        }
+        setLedgerIntegrity(integrity);
+      } catch (err) {
+        setError(err.message || "Batch document vouching failed.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [actorId, samplingReport]
+  );
+
+  const runSampleBatchVouching = useCallback(async () => {
+    const f1 = new File(
+      ["COMMERCIAL INVOICE\nInvoice No: BKPF-0001\nDate: 2027-01-03\nIBAN: CY17002001280000001200527600\nGrand Total: EUR 44,500.00\n"],
+      "inv_bkpf_0001.txt",
+      { type: "text/plain" }
+    );
+    const f2 = new File(
+      ["COMMERCIAL INVOICE\nInvoice No: BKPF-0004\nDate: 2026-11-17\nIBAN: NL91ABNA0417164300\nGrand Total: EUR 8,123.45\n"],
+      "inv_bkpf_0004.txt",
+      { type: "text/plain" }
+    );
+    await runBatchVouching([f1, f2]);
+  }, [runBatchVouching]);
 
   const exportWorkpaper = useCallback(
     async (fmt) => {
@@ -352,6 +405,9 @@ export function useAuditScanner(actorId) {
     expectedPatterns,
     samplingReport,
     vouchingReport,
+    setVouchingReport,
+    vouchPreviewUrl,
+    batchVouchingReport,
     ledgerIntegrity,
     sampleSize,
     setSampleSize,
@@ -360,6 +416,8 @@ export function useAuditScanner(actorId) {
     runSodScan,
     runJournalSuite,
     runVouching,
+    runBatchVouching,
+    runSampleBatchVouching,
     markAsExpectedPattern,
     removeExpectedPattern,
     handleFileUpload,

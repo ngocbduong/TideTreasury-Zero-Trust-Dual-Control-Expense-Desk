@@ -1,6 +1,6 @@
 // Main Application View orchestrating MVC components
 
-import React from "react";
+import React, { useState } from "react";
 import { useExpenseDesk } from "./controllers/useExpenseDesk.js";
 import { TopNavigation } from "./views/TopNavigation.jsx";
 import { SecurityBanner } from "./views/SecurityBanner.jsx";
@@ -10,9 +10,11 @@ import { ExpenseDeskView } from "./views/ExpenseDeskView.jsx";
 import { SubmitRequisitionView } from "./views/SubmitRequisitionView.jsx";
 import { ExploitSandboxView } from "./views/ExploitSandboxView.jsx";
 import { AuditLedgerView } from "./views/AuditLedgerView.jsx";
+import { AuditorWorkspaceView } from "./views/AuditorWorkspaceView.jsx";
 import { CheckCircleIcon, ShieldAlertIcon } from "./icons.jsx";
 
 export default function App() {
+  const [engineerMode, setEngineerMode] = useState(false);
   const {
     state,
     allActors,
@@ -74,6 +76,11 @@ export default function App() {
           onSelectTab={setActiveTab}
           expenseCount={state.expenses.length}
           auditCount={state.auditLogs.length}
+          engineerMode={engineerMode}
+          onToggleEngineerMode={(next) => {
+            setEngineerMode(next);
+            if (!next && activeTab === "exploit_sandbox") setActiveTab("desk");
+          }}
         />
 
         {/* Dynamic View Rendering */}
@@ -100,6 +107,13 @@ export default function App() {
           <ExploitSandboxView
             exploitResults={exploitResults}
             onRunExploit={actions.runExploit}
+          />
+        )}
+
+        {activeTab === "auditor_workspace" && (
+          <AuditorWorkspaceView
+            currentActorId={currentActorId}
+            engineerMode={engineerMode}
           />
         )}
 

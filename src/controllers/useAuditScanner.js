@@ -260,19 +260,43 @@ export function useAuditScanner(actorId) {
   );
 
   const handleFileUpload = useCallback(
-    (file, mode) => {
+    async (file, mode) => {
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
-        const text = String(reader.result || "");
-        if (mode === "planning") runPlanningReview(text);
-        else if (mode === "cycles") runCycleAudit(text);
-        else if (mode === "sod") runSodScan(text);
-        else runJournalSuite(text);
-      };
-      reader.readAsText(file, "utf-8");
+      setLoading(true);
+      setError(null);
+      try {
+        if (mode === "planning") {
+          const res = await treasuryApi.uploadPlanningFile(file, benchmark, pctThreshold, actorId);
+          setPlanningReport(res);
+        } else if (mode === "cycles") {
+          const res = await treasuryApi.uploadCycleFile(
+            file,
+            activePM,
+            activeCTT,
+            fiscalYearEnd,
+            selectedCycles,
+            actorId
+          );
+          setCycleReport(res);
+        } else if (mode === "sod") {
+          const res = await treasuryApi.uploadSodFile(file, actorId);
+          setSodReport(res);
+        } else {
+          const res = await treasuryApi.uploadJournalFile(file, activePM, activeCTT, sampleSize, actorId);
+          const pats = await treasuryApi.listExpectedPatterns(actorId);
+          setJetReport(res.jet_report);
+          setSamplingReport(res.sampling_report);
+          setExpectedPatterns(pats);
+        }
+        const integrity = await treasuryApi.verifyLedger(actorId);
+        setLedgerIntegrity(integrity);
+      } catch (err) {
+        setError(err.message || "File upload failed (ensure backend is running on port 8000).");
+      } finally {
+        setLoading(false);
+      }
     },
-    [runPlanningReview, runCycleAudit, runSodScan, runJournalSuite]
+    [actorId, benchmark, pctThreshold, activePM, activeCTT, fiscalYearEnd, selectedCycles, sampleSize]
   );
 
   const exportWorkpaper = useCallback(

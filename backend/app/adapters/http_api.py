@@ -7,7 +7,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, Header, HTTPException, Response
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -20,6 +20,7 @@ from app.adapters.auth_tidecloak import (
     LocalQuorumEnclave,
 )
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
+from app.adapters.file_ingestion import FileIngestionError, extract_csv_and_hash
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
 from app.application.cycle_audit_svc import CycleAuditService
 from app.application.pipeline import ApprovalPipeline
@@ -371,6 +372,90 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 selected_cycles=body.selected_cycles,
             )
         )
+
+    # ── Streaming Multipart File Upload Endpoints (.csv & .xlsx up to 50 MB) ───
+    async def _ingest_upload(file: UploadFile) -> tuple[str, str]:
+        raw = await file.read()
+        try:
+            return extract_csv_and_hash(file.filename or "upload.csv", raw)
+        except FileIngestionError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/upload/planning/analytical-review")
+    async def upload_analytical_review(
+        file: UploadFile = File(...),
+        benchmark: str = Form("revenue"),
+        pct_threshold: float = Form(15.0),
+        actor: Actor = Depends(get_actor),
+    ):
+        csv_text, _ = await _ingest_upload(file)
+        return asdict(
+            container.planning_svc.run_analytical_review(
+                csv_text,
+                actor,
+                benchmark=benchmark,
+                pct_threshold=pct_threshold,
+            )
+        )
+
+    @app.post("/api/upload/audit/cycles/analyze")
+    async def upload_cycle_audit(
+        file: UploadFile = File(...),
+        performance_materiality: float = Form(10_000.0),
+        clearly_trivial: float = Form(500.0),
+        fiscal_year_end: str = Form("2026-12-31"),
+        selected_cycles: Optional[str] = Form(None),
+        actor: Actor = Depends(get_actor),
+    ):
+        csv_text, _ = await _ingest_upload(file)
+        cycles = [c.strip() for c in selected_cycles.split("|") if c.strip()] if selected_cycles else None
+        return asdict(
+            container.cycle_audit_svc.run_cycle_audit(
+                csv_text,
+                actor,
+                performance_materiality=performance_materiality,
+                clearly_trivial=clearly_trivial,
+                fiscal_year_end=fiscal_year_end,
+                selected_cycles=cycles,
+            )
+        )
+
+    @app.post("/api/upload/scanner/journal-entries")
+    async def upload_journal_entries(
+        file: UploadFile = File(...),
+        performance_materiality: float = Form(10_000.0),
+        clearly_trivial: float = Form(500.0),
+        sample_size: int = Form(5),
+        seed: int = Form(42),
+        actor: Actor = Depends(get_actor),
+    ):
+        csv_text, raw_sha = await _ingest_upload(file)
+        jet = container.scanner_svc.scan_journal_entries(
+            csv_text,
+            actor,
+            performance_materiality=performance_materiality,
+            clearly_trivial=clearly_trivial,
+        )
+        mus = container.scanner_svc.run_audit_statistics(
+            csv_text,
+            actor,
+            sample_size=sample_size,
+            seed=seed,
+        )
+        return {
+            "filename": file.filename,
+            "raw_file_sha256": raw_sha,
+            "jet_report": asdict(jet),
+            "sampling_report": asdict(mus),
+        }
+
+    @app.post("/api/upload/scanner/sap-sod")
+    async def upload_sap_sod(
+        file: UploadFile = File(...),
+        actor: Actor = Depends(get_actor),
+    ):
+        csv_text, _ = await _ingest_upload(file)
+        return asdict(container.scanner_svc.scan_sap_sod(csv_text, actor))
 
     return app
 

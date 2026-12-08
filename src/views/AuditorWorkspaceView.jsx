@@ -91,6 +91,10 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
 
   const [subTab, setSubTab] = useState("planning");
   const [selectedCycle, setSelectedCycle] = useState("ALL");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [severityFilter, setSeverityFilter] = useState("ALL");
+  const [findingsPage, setFindingsPage] = useState(1);
+  const PAGE_SIZE = 25;
 
   const totalFindings = (sodReport?.findings_count || 0) + (jetReport?.findings_count || 0);
   const totalCriticalHigh =
@@ -188,7 +192,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
             </label>
             <input
               type="file"
-              accept=".csv"
+              accept=".csv,.xlsx"
               onChange={(e) => {
                 setSubTab("planning");
                 handleFileUpload(e.target.files?.[0], "planning");
@@ -263,7 +267,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
             </label>
             <input
               type="file"
-              accept=".csv"
+              accept=".csv,.xlsx"
               onChange={(e) => {
                 setSubTab("cycles");
                 handleFileUpload(e.target.files?.[0], "cycles");
@@ -303,7 +307,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
             </label>
             <input
               type="file"
-              accept=".csv"
+              accept=".csv,.xlsx"
               onChange={(e) => handleFileUpload(e.target.files?.[0], "journal")}
               style={{ fontSize: "0.82rem" }}
             />
@@ -328,7 +332,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
           <div style={{ marginBottom: "10px" }}>
             <input
               type="file"
-              accept=".csv"
+              accept=".csv,.xlsx"
               onChange={(e) => handleFileUpload(e.target.files?.[0], "sod")}
               style={{ fontSize: "0.82rem" }}
             />
@@ -821,41 +825,110 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               )}
 
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                <h4 style={{ margin: 0 }}>Detailed Audit Findings (Including FTD Benford 10–99 &amp; Co-Occurrence Graph)</h4>
-              {jetReport.findings.map((f, idx) => (
-                <div
-                  key={`${f.rule_id}-${idx}`}
-                  style={{
-                    padding: "12px 14px",
-                    borderRadius: "8px",
-                    border: "1px solid var(--border-color)",
-                    display: "flex",
-                    flexDirection: "column",
-                    gap: "4px",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                    <SeverityBadge level={f.severity} />
-                    <strong>{f.target_id}</strong>
-                    <span style={{ fontSize: "0.8rem", opacity: 0.7 }}>{f.compliance_ref}</span>
-                  </div>
-                  <div style={{ fontSize: "0.92rem" }}>{f.summary}</div>
-                  {engineerMode && (
-                    <pre
-                      style={{
-                        margin: "6px 0 0",
-                        padding: "8px",
-                        borderRadius: "6px",
-                        background: "rgba(15, 23, 42, 0.06)",
-                        fontSize: "0.75rem",
-                        overflowX: "auto",
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "8px" }}>
+                  <h4 style={{ margin: 0 }}>Detailed Audit Findings (FTD Benford 10–99 &amp; Co-Occurrence Graph)</h4>
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                    <input
+                      type="text"
+                      placeholder="Search doc / keyword..."
+                      value={searchQuery}
+                      onChange={(e) => {
+                        setSearchQuery(e.target.value);
+                        setFindingsPage(1);
                       }}
+                      style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid var(--border-color)", fontSize: "0.8rem" }}
+                    />
+                    <select
+                      value={severityFilter}
+                      onChange={(e) => {
+                        setSeverityFilter(e.target.value);
+                        setFindingsPage(1);
+                      }}
+                      style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid var(--border-color)", fontSize: "0.8rem" }}
                     >
-                      {JSON.stringify({ rule_id: f.rule_id, details: f.details }, null, 2)}
-                    </pre>
-                  )}
+                      <option value="ALL">All Severities</option>
+                      <option value="CRITICAL">CRITICAL</option>
+                      <option value="HIGH">HIGH</option>
+                      <option value="MEDIUM">MEDIUM</option>
+                      <option value="LOW">LOW</option>
+                    </select>
+                  </div>
                 </div>
-              ))}
+              {(() => {
+                const q = searchQuery.trim().toLowerCase();
+                const filtered = jetReport.findings.filter((f) => {
+                  if (severityFilter !== "ALL" && f.severity !== severityFilter) return false;
+                  if (q && !`${f.target_id} ${f.rule_id} ${f.summary}`.toLowerCase().includes(q)) return false;
+                  return true;
+                });
+                const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+                const safePage = Math.min(findingsPage, totalPages);
+                const pageItems = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+                return (
+                  <>
+                    {pageItems.map((f, idx) => (
+                      <div
+                        key={`${f.rule_id}-${idx}`}
+                        style={{
+                          padding: "12px 14px",
+                          borderRadius: "8px",
+                          border: "1px solid var(--border-color)",
+                          display: "flex",
+                          flexDirection: "column",
+                          gap: "4px",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <SeverityBadge level={f.severity} />
+                          <strong>{f.target_id}</strong>
+                          <span style={{ fontSize: "0.8rem", opacity: 0.7 }}>{f.compliance_ref}</span>
+                        </div>
+                        <div style={{ fontSize: "0.92rem" }}>{f.summary}</div>
+                        {engineerMode && (
+                          <pre
+                            style={{
+                              margin: "6px 0 0",
+                              padding: "8px",
+                              borderRadius: "6px",
+                              background: "rgba(15, 23, 42, 0.06)",
+                              fontSize: "0.75rem",
+                              overflowX: "auto",
+                            }}
+                          >
+                            {JSON.stringify({ rule_id: f.rule_id, details: f.details }, null, 2)}
+                          </pre>
+                        )}
+                      </div>
+                    ))}
+                    {totalPages > 1 && (
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.82rem", paddingTop: "6px" }}>
+                        <span>
+                          Showing {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filtered.length)} of {filtered.length} findings
+                        </span>
+                        <div style={{ display: "flex", gap: "6px" }}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ padding: "3px 10px", fontSize: "0.78rem" }}
+                            disabled={safePage <= 1}
+                            onClick={() => setFindingsPage(safePage - 1)}
+                          >
+                            Prev
+                          </button>
+                          <span style={{ padding: "4px 6px" }}>Page {safePage} / {totalPages}</span>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ padding: "3px 10px", fontSize: "0.78rem" }}
+                            disabled={safePage >= totalPages}
+                            onClick={() => setFindingsPage(safePage + 1)}
+                          >
+                            Next
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
               </div>
               {engineerMode && (
                 <div style={{ fontSize: "0.78rem", opacity: 0.75, marginTop: "6px" }}>

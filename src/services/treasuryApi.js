@@ -37,6 +37,23 @@ async function apiRequest(path, { method = "GET", actorId = "approver-auditor", 
   return resp.json();
 }
 
+async function apiUpload(path, formData, actorId = "approver-auditor") {
+  const resp = await fetch(path, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },
+    body: formData,
+  });
+  if (!resp.ok) {
+    let detail = `HTTP ${resp.status}`;
+    try {
+      const errJson = await resp.json();
+      detail = typeof errJson.detail === "string" ? errJson.detail : errJson.detail?.message || detail;
+    } catch (_) {}
+    throw new Error(detail);
+  }
+  return resp.json();
+}
+
 export const treasuryApi = {
   health: () => fetch("/api/health").then((r) => (r.ok ? r.json() : Promise.reject(new Error("Backend offline")))),
   scanSapSod: (csvContent, actorId) =>
@@ -92,6 +109,37 @@ export const treasuryApi = {
       },
     }),
   verifyLedger: (actorId) => apiRequest("/api/audit/verify", { actorId }),
+  uploadPlanningFile: (file, benchmark, pctThreshold, actorId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("benchmark", benchmark || "revenue");
+    fd.append("pct_threshold", String(Number(pctThreshold) || 15));
+    return apiUpload("/api/upload/planning/analytical-review", fd, actorId);
+  },
+  uploadCycleFile: (file, performanceMateriality, clearlyTrivial, fiscalYearEnd, selectedCycles, actorId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("performance_materiality", String(Number(performanceMateriality) || 10000));
+    fd.append("clearly_trivial", String(Number(clearlyTrivial) || 500));
+    fd.append("fiscal_year_end", fiscalYearEnd || "2026-12-31");
+    if (selectedCycles && selectedCycles.length > 0) {
+      fd.append("selected_cycles", selectedCycles.join("|"));
+    }
+    return apiUpload("/api/upload/audit/cycles/analyze", fd, actorId);
+  },
+  uploadJournalFile: (file, performanceMateriality, clearlyTrivial, sampleSize, actorId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("performance_materiality", String(Number(performanceMateriality) || 10000));
+    fd.append("clearly_trivial", String(Number(clearlyTrivial) || 500));
+    fd.append("sample_size", String(Number(sampleSize) || 5));
+    return apiUpload("/api/upload/scanner/journal-entries", fd, actorId);
+  },
+  uploadSodFile: (file, actorId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return apiUpload("/api/upload/scanner/sap-sod", fd, actorId);
+  },
   downloadEvidence: async (fmt, actorId) => {
     const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
       headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },

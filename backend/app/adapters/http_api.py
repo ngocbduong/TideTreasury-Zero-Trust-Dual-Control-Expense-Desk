@@ -9,6 +9,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
 from app.adapters.auth_tidecloak import (
@@ -43,13 +44,50 @@ class SubmitExpenseRequest(BaseModel):
     purpose: str = Field(default="", max_length=500)
 
 
+_SAMPLE_SOD_CSV = (
+    "user_id,full_name,department,tcode\n"
+    "USR_MUELLER,Klaus Mueller,Accounts Payable,XK01\n"
+    "USR_MUELLER,Klaus Mueller,Accounts Payable,F110\n"
+    "USR_SCHMIDT,Anna Schmidt,Procurement,ME21N\n"
+    "USR_SCHMIDT,Anna Schmidt,Procurement,MIRO\n"
+    "USR_CLEAN,Hannah Klein,Treasury,FB03"
+)
+
+_SAMPLE_JET_CSV = (
+    "doc_number,posting_date,user_id,vendor_or_account,amount,currency,entry_type,description\n"
+    "BKPF-0001,2026-11-14T22:30:00,USR_MUELLER,VEND-9001,50000.00,EUR,MANUAL,urgent Sonderbuchung year-end\n"
+    "BKPF-0002,2026-11-16T09:15:00,USR_SCHMIDT,VEND-SPLIT,3100.00,EUR,MANUAL,Consulting part 1\n"
+    "BKPF-0003,2026-11-16T14:40:00,USR_SCHMIDT,VEND-SPLIT,2450.00,EUR,MANUAL,Consulting part 2\n"
+    "BKPF-0005,2026-11-17T10:00:00,USR_CLEAN,VEND-1004,8123.45,EUR,AUTO,Regular cloud invoice"
+)
+
+
 class CsvScanRequest(BaseModel):
-    csv_content: str = Field(..., min_length=10, max_length=2_000_000)
+    csv_content: str = Field(
+        ...,
+        min_length=10,
+        max_length=2_000_000,
+        examples=[_SAMPLE_SOD_CSV],
+    )
+
+
+class JournalScanRequest(BaseModel):
+    csv_content: str = Field(
+        ...,
+        min_length=10,
+        max_length=2_000_000,
+        examples=[_SAMPLE_JET_CSV],
+    )
 
 
 class AuditSamplingRequest(BaseModel):
-    csv_content: str = Field(..., min_length=10, max_length=2_000_000)
-    sample_size: int = Field(default=5, ge=1, le=500)
+    csv_content: str = Field(
+        ...,
+        min_length=10,
+        max_length=2_000_000,
+        examples=[_SAMPLE_JET_CSV],
+    )
+    sample_size: int = Field(default=3, ge=1, le=500)
     seed: int = Field(default=42)
 
 
@@ -109,9 +147,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    def get_actor(authorization: Optional[str] = Header(default=None)) -> Actor:
+    bearer_scheme = HTTPBearer(auto_error=False)
+
+    def get_actor(
+        creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+    ) -> Actor:
         try:
-            return container.identity.verify_actor(authorization or "")
+            token = creds.credentials if creds else ""
+            return container.identity.verify_actor(token)
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -191,7 +234,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return asdict(container.scanner_svc.scan_sap_sod(body.csv_content, actor))
 
     @app.post("/api/scanner/journal-entries")
-    def scan_journal_entries(body: CsvScanRequest, actor: Actor = Depends(get_actor)):
+    def scan_journal_entries(body: JournalScanRequest, actor: Actor = Depends(get_actor)):
         return asdict(container.scanner_svc.scan_journal_entries(body.csv_content, actor))
 
     @app.post("/api/scanner/audit-sampling")

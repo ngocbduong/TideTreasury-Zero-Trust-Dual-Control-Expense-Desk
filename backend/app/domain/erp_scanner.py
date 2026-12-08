@@ -5,6 +5,8 @@ from __future__ import annotations
 import csv
 import io
 import math
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Protocol, Sequence, Set, Tuple
@@ -255,16 +257,172 @@ class BenfordLawRule:
         return []
 
 
+class SequenceGapAndDuplicateRule:
+    """Completeness & Existence check: detects duplicate document IDs and missing sequence numbers."""
+
+    rule_id = "JET-SEQ-GAP-DUP"
+    _DOC_RE = re.compile(r"^([A-Za-z_-]+?)(\d+)$")
+
+    def evaluate(self, entries: Sequence[JournalEntryRow]) -> List[AuditFinding]:
+        findings: List[AuditFinding] = []
+        counts = Counter(e.doc_number.strip().upper() for e in entries)
+        for doc_id, cnt in sorted(counts.items()):
+            if cnt > 1:
+                findings.append(
+                    AuditFinding(
+                        rule_id="JET-DUP-DOC",
+                        severity="CRITICAL",
+                        target_id=doc_id,
+                        summary=f"Duplicate journal document number {doc_id} appears {cnt} times.",
+                        compliance_ref="ISA 240 / IDW PS 330 (Existence & Accuracy)",
+                        details={"doc_number": doc_id, "occurrences": cnt},
+                    )
+                )
+
+        by_prefix: Dict[str, List[int]] = {}
+        for doc_id in counts:
+            m = self._DOC_RE.match(doc_id)
+            if m:
+                by_prefix.setdefault(m.group(1), []).append(int(m.group(2)))
+
+        for prefix, nums in sorted(by_prefix.items()):
+            if len(nums) < 2:
+                continue
+            lo, hi = min(nums), max(nums)
+            present = set(nums)
+            missing = [n for n in range(lo, hi + 1) if n not in present]
+            if missing:
+                sample_missing = [f"{prefix}{n:04d}" for n in missing[:10]]
+                findings.append(
+                    AuditFinding(
+                        rule_id="JET-SEQ-GAP",
+                        severity="HIGH",
+                        target_id=f"{prefix}{lo:04d}..{prefix}{hi:04d}",
+                        summary=(
+                            f"Sequence gap detected in {prefix}* numbering: {len(missing)} missing "
+                            f"document(s), e.g. {', '.join(sample_missing)}."
+                        ),
+                        compliance_ref="GoBD / IDW PS 330 (Completeness)",
+                        details={"prefix": prefix, "missing_count": len(missing), "sample_missing": sample_missing},
+                    )
+                )
+        return findings
+
+
+class SensitiveKeywordRule:
+    """Deterministic ISA 240 keyword screening (EN + DE) — zero LLM, immune to prompt injection."""
+
+    rule_id = "JET-SENSITIVE-KEYWORD"
+    _KEYWORDS_RE = re.compile(
+        r"\b(override|plug|urgent|secret|ceo|force|write[- ]?off|cash|gift|manual adjust|storno|sonderbuchung|eilig)\b",
+        re.IGNORECASE,
+    )
+
+    def evaluate(self, entries: Sequence[JournalEntryRow]) -> List[AuditFinding]:
+        findings: List[AuditFinding] = []
+        for e in entries:
+            matches = sorted({m.group(0).lower() for m in self._KEYWORDS_RE.finditer(e.description or "")})
+            if matches:
+                findings.append(
+                    AuditFinding(
+                        rule_id=self.rule_id,
+                        severity="MEDIUM",
+                        target_id=e.doc_number,
+                        summary=(
+                            f"Sensitive audit keyword(s) {matches} detected in {e.doc_number} "
+                            f"({e.currency} {e.amount:,.2f}) posted by {e.user_id}."
+                        ),
+                        compliance_ref="ISA 240 / Prompt-Injection-Free Deterministic Screening",
+                        details={"keywords": matches, "user_id": e.user_id, "amount": e.amount},
+                    )
+                )
+        return findings
+
+
+class HbosAnomalyRule:
+    """Unsupervised Histogram-Based Outlier Score (HBOS, Goldstein & Dengel 2012) — local, O(n), explainable."""
+
+    rule_id = "JET-ML-HBOS"
+
+    def __init__(self, min_samples: int = 10, score_threshold: float = 4.2, num_bins: int = 6) -> None:
+        self._min_samples = min_samples
+        self._threshold = score_threshold
+        self._bins = num_bins
+
+    def evaluate(self, entries: Sequence[JournalEntryRow]) -> List[AuditFinding]:
+        if len(entries) < self._min_samples:
+            return []
+
+        n = len(entries)
+        log_amounts = [math.log10(max(abs(e.amount), 1.0)) for e in entries]
+        lo_a, hi_a = min(log_amounts), max(log_amounts)
+        span_a = max(hi_a - lo_a, 1e-6)
+
+        # Bin continuous log10(amount) into fixed histogram buckets
+        amt_bins = [min(self._bins - 1, int(((v - lo_a) / span_a) * self._bins)) for v in log_amounts]
+        amt_counts = Counter(amt_bins)
+
+        # Categorical histograms: user_id, entry_type, and posting_hour bucket (business vs off-hours)
+        user_counts = Counter(e.user_id.strip().upper() for e in entries)
+        type_counts = Counter(e.entry_type.strip().upper() for e in entries)
+        time_buckets: List[str] = []
+        for e in entries:
+            try:
+                dt = datetime.fromisoformat(e.posting_date.strip())
+                bucket = "OFF_HOURS" if (dt.weekday() >= 5 or dt.hour < 7 or dt.hour >= 19) else "BUSINESS"
+            except ValueError:
+                bucket = "UNKNOWN"
+            time_buckets.append(bucket)
+        time_counts = Counter(time_buckets)
+
+        def _neg_log_prob(count: int) -> float:
+            # Laplace-smoothed negative log2 probability
+            return -math.log2((count + 0.5) / (n + 1.0))
+
+        findings: List[AuditFinding] = []
+        for idx, e in enumerate(entries):
+            s_amt = _neg_log_prob(amt_counts[amt_bins[idx]])
+            s_usr = _neg_log_prob(user_counts[e.user_id.strip().upper()])
+            s_typ = _neg_log_prob(type_counts[e.entry_type.strip().upper()])
+            s_tim = _neg_log_prob(time_counts[time_buckets[idx]])
+            total_score = s_amt + s_usr + s_typ + s_tim
+            if total_score >= self._threshold:
+                findings.append(
+                    AuditFinding(
+                        rule_id=self.rule_id,
+                        severity="HIGH" if total_score >= self._threshold + 2.0 else "MEDIUM",
+                        target_id=e.doc_number,
+                        summary=(
+                            f"Multi-feature HBOS anomaly detected on {e.doc_number} "
+                            f"(score={total_score:.2f} >= {self._threshold}; "
+                            f"amt={s_amt:.2f}, user={s_usr:.2f}, type={s_typ:.2f}, time={s_tim:.2f})."
+                        ),
+                        compliance_ref="Unsupervised Local ML (HBOS) / Explainable Audit Scoring",
+                        details={
+                            "hbos_score": round(total_score, 3),
+                            "amount_score": round(s_amt, 3),
+                            "user_score": round(s_usr, 3),
+                            "type_score": round(s_typ, 3),
+                            "time_score": round(s_tim, 3),
+                        },
+                    )
+                )
+        return findings
+
+
 class JournalAuditEngine:
     """Open/Closed registry executing all configured JournalAuditRule strategies."""
 
     def __init__(self, rules: Sequence[JournalAuditRule] | None = None) -> None:
         self._rules: List[JournalAuditRule] = list(
             rules if rules is not None else [
+                SequenceGapAndDuplicateRule(),
+                SensitiveKeywordRule(),
                 JournalEntryWeekendRule(),
                 RoundNumberRule(),
                 SplitPayoutErpRule(),
                 BenfordLawRule(),
+                HbosAnomalyRule(),
             ]
         )
 

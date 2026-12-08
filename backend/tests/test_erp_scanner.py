@@ -47,12 +47,25 @@ def test_journal_entry_scanner_detects_weekend_round_split_and_benford(tmp_path:
     )
     assert r.status_code == 200
     data = r.json()
-    assert data["records_analyzed"] == 16
+    assert data["records_analyzed"] == 17
     rule_ids = {f["rule_id"] for f in data["findings"]}
+    assert "JET-DUP-DOC" in rule_ids
+    assert "JET-SEQ-GAP" in rule_ids
+    assert "JET-SENSITIVE-KEYWORD" in rule_ids
     assert "JET-WEEKEND-OFFHOURS" in rule_ids
     assert "JET-ROUND-NUMBER" in rule_ids
     assert "JET-SPLIT-PAYOUT" in rule_ids
     assert "JET-BENFORD-ANOMALY" in rule_ids
+    assert "JET-ML-HBOS" in rule_ids
+
+    # Verify adversarial prompt-injection text in BKPF-0001 still got flagged deterministically
+    kw = [f for f in data["findings"] if f["rule_id"] == "JET-SENSITIVE-KEYWORD"]
+    assert any(f["target_id"] == "BKPF-0001" and "sonderbuchung" in f["details"]["keywords"] for f in kw)
+
+    # Verify HBOS ML anomaly finding provides full per-feature explainability
+    hbos = [f for f in data["findings"] if f["rule_id"] == "JET-ML-HBOS" and f["target_id"] == "BKPF-0001"]
+    assert len(hbos) == 1
+    assert hbos[0]["details"]["hbos_score"] >= 4.2
 
     # Verify ledger integrity
     v = tc.get("/api/audit/verify", headers={"Authorization": "Bearer token-auditor"}).json()

@@ -47,6 +47,12 @@ class CsvScanRequest(BaseModel):
     csv_content: str = Field(..., min_length=10, max_length=2_000_000)
 
 
+class AuditSamplingRequest(BaseModel):
+    csv_content: str = Field(..., min_length=10, max_length=2_000_000)
+    sample_size: int = Field(default=5, ge=1, le=500)
+    seed: int = Field(default=42)
+
+
 class AppContainer:
     """Wires concrete adapters into application services (single Composition Root)."""
 
@@ -187,6 +193,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/scanner/journal-entries")
     def scan_journal_entries(body: CsvScanRequest, actor: Actor = Depends(get_actor)):
         return asdict(container.scanner_svc.scan_journal_entries(body.csv_content, actor))
+
+    @app.post("/api/scanner/audit-sampling")
+    def run_audit_sampling(body: AuditSamplingRequest, actor: Actor = Depends(get_actor)):
+        return asdict(
+            container.scanner_svc.run_audit_statistics(
+                body.csv_content, actor, sample_size=body.sample_size, seed=body.seed
+            )
+        )
 
     return app
 

@@ -240,18 +240,22 @@ class BenfordLawRule:
         n = len(digits)
         obs = {d: digits.count(d) / n for d in range(1, 10)}
         mad = sum(abs(obs[d] - self.EXPECTED[d]) for d in range(1, 10)) / 9.0
-        if mad >= self._mad_threshold:
+        chi_sq = sum(
+            ((digits.count(d) - n * self.EXPECTED[d]) ** 2) / (n * self.EXPECTED[d])
+            for d in range(1, 10)
+        )
+        if mad >= self._mad_threshold or chi_sq >= 15.507:  # df=8, alpha=0.05 critical value
             return [
                 AuditFinding(
                     rule_id=self.rule_id,
                     severity="HIGH",
                     target_id="LEDGER-POPULATION",
                     summary=(
-                        f"Benford's Law non-conformity detected (MAD={mad:.4f} >= {self._mad_threshold}, n={n}): "
+                        f"Benford's Law non-conformity detected (MAD={mad:.4f}, Chi2={chi_sq:.2f}, n={n}): "
                         "first-digit distribution deviates significantly from natural accounting data."
                     ),
-                    compliance_ref="ISA 240 / Forensic Audit Analytics (Nigrini MAD)",
-                    details={"sample_size": n, "mad": round(mad, 4)},
+                    compliance_ref="ISA 240 / Forensic Audit Analytics (Nigrini MAD & Chi-Square)",
+                    details={"sample_size": n, "mad": round(mad, 4), "chi_square": round(chi_sq, 3)},
                 )
             ]
         return []

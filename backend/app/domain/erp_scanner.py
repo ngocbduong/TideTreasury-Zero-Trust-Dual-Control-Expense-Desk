@@ -95,7 +95,7 @@ class SapSoDScanner:
                             severity=sev,
                             target_id=uid,
                             summary=f"User {uid} ({name}, {dept}) holds conflicting SAP T-Codes: {desc}.",
-                            compliance_ref="IDW PS 330 / SAP GRC SoD / ISO 27001 A.5.15",
+                            compliance_ref="SOX 404 / SAP GRC SoD / ISO 27001 A.5.15",
                             details={"user_id": uid, "tcode_a": tc_a, "tcode_b": tc_b, "department": dept},
                         )
                     )
@@ -126,7 +126,7 @@ class JournalEntryWeekendRule:
                             f"Manual journal entry {e.doc_number} ({e.currency} {e.amount:,.2f}) "
                             f"posted off-hours/weekend ({e.posting_date}) by {e.user_id}."
                         ),
-                        compliance_ref="ISA 240 / IDW PS 210 (Management Override)",
+                        compliance_ref="ISA 240 (Management Override)",
                         details={"user_id": e.user_id, "posting_date": e.posting_date, "amount": e.amount},
                     )
                 )
@@ -206,7 +206,7 @@ class SplitPayoutErpRule:
                                 f"Split-payout cluster to {vendor}: {len(cluster)} docs ({', '.join(doc_ids)}) "
                                 f"within 24h sum to {total:,.2f} (>= {self._threshold:,.0f} threshold)."
                             ),
-                            compliance_ref="IDW PS 330 / Threshold Bypass Detection",
+                            compliance_ref="ISA 240 / Threshold Bypass Detection",
                             details={"vendor": vendor, "docs": doc_ids, "cluster_sum": round(total, 2)},
                         )
                     )
@@ -278,7 +278,7 @@ class SequenceGapAndDuplicateRule:
                         severity="CRITICAL",
                         target_id=doc_id,
                         summary=f"Duplicate journal document number {doc_id} appears {cnt} times.",
-                        compliance_ref="ISA 240 / IDW PS 330 (Existence & Accuracy)",
+                        compliance_ref="ISA 240 / SOX 404 (Existence & Accuracy)",
                         details={"doc_number": doc_id, "occurrences": cnt},
                     )
                 )
@@ -306,7 +306,7 @@ class SequenceGapAndDuplicateRule:
                             f"Sequence gap detected in {prefix}* numbering: {len(missing)} missing "
                             f"document(s), e.g. {', '.join(sample_missing)}."
                         ),
-                        compliance_ref="GoBD / IDW PS 330 (Completeness)",
+                        compliance_ref="ISA 240 / SOX 404 (Completeness)",
                         details={"prefix": prefix, "missing_count": len(missing), "sample_missing": sample_missing},
                     )
                 )
@@ -314,11 +314,11 @@ class SequenceGapAndDuplicateRule:
 
 
 class SensitiveKeywordRule:
-    """Deterministic ISA 240 keyword screening (EN + DE) — zero LLM, immune to prompt injection."""
+    """Deterministic ISA 240 keyword screening (ISA 240) — zero LLM, immune to prompt injection."""
 
     rule_id = "JET-SENSITIVE-KEYWORD"
     _KEYWORDS_RE = re.compile(
-        r"\b(override|plug|urgent|secret|ceo|force|write[- ]?off|cash|gift|manual adjust|storno|sonderbuchung|eilig)\b",
+        r"\b(override|plug|urgent|secret|ceo|force|write[- ]?off|cash|gift|manual adjust|reversal|special_adj|backdate)\b",
         re.IGNORECASE,
     )
 

@@ -59,7 +59,7 @@ class RiskFlag:
     rule_id: str
     severity: str  # LOW, MEDIUM, HIGH, CRITICAL
     message: str
-    compliance_ref: str  # e.g. "DORA Art. 6", "ITGC-SoD", "GoBD"
+    compliance_ref: str  # e.g. "DORA Art. 6", "ITGC-SoD", "SOX 404"
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""SQLite Append-Only Repository & Unit of Work Adapter (GoBD DB-level immutability triggers)."""
+"""SQLite Append-Only Repository & Unit of Work Adapter (DB-level immutability triggers)."""
 
 from __future__ import annotations
 
@@ -61,17 +61,17 @@ CREATE TABLE IF NOT EXISTS audit_ledger (
     metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 
--- Defense-in-depth (GoBD): forbid UPDATE and DELETE on audit_ledger at the database level
+-- Defense-in-depth (Immutable Trail): forbid UPDATE and DELETE on audit_ledger at the database level
 CREATE TRIGGER IF NOT EXISTS trg_audit_ledger_no_update
 BEFORE UPDATE ON audit_ledger
 BEGIN
-    SELECT RAISE(ABORT, 'GoBD Violation: audit_ledger is append-only (UPDATE forbidden)');
+    SELECT RAISE(ABORT, 'Immutability Violation: audit_ledger is append-only (UPDATE forbidden)');
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_audit_ledger_no_delete
 BEFORE DELETE ON audit_ledger
 BEGIN
-    SELECT RAISE(ABORT, 'GoBD Violation: audit_ledger is append-only (DELETE forbidden)');
+    SELECT RAISE(ABORT, 'Immutability Violation: audit_ledger is append-only (DELETE forbidden)');
 END;
 """
 

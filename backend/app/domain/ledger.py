@@ -1,4 +1,4 @@
-"""GoBD-aligned tamper-evident SHA-256 hash-chained audit ledger domain logic."""
+"""Tamper-evident SHA-256 hash-chained audit ledger domain logic."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ class ChainVerificationResult:
 
 
 def verify_chain(entries: Sequence[AuditEntry]) -> ChainVerificationResult:
-    """Independently verify full cryptographic integrity of the audit ledger (GoBD check)."""
+    """Independently verify full cryptographic integrity of the audit ledger (Cryptographic Integrity Check)."""
     if not entries:
         return ChainVerificationResult(valid=True, total_entries=0, root_hash=GENESIS_HASH)
 

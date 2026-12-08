@@ -1,9 +1,9 @@
 user_id,full_name,department,tcode
-USR_MUELLER,Klaus Mueller,Accounts Payable,XK01
-USR_MUELLER,Klaus Mueller,Accounts Payable,F110
-USR_SCHMIDT,Anna Schmidt,Procurement,ME21N
-USR_SCHMIDT,Anna Schmidt,Procurement,MIRO
-USR_WEBER,Lukas Weber,IT Basis,SU01
-USR_WEBER,Lukas Weber,IT Basis,F110
-USR_CLEAN,Hannah Klein,Treasury,FB03
-USR_CLEAN,Hannah Klein,Treasury,FBL1N
+USR_CARTER,David Carter,Accounts Payable,XK01
+USR_CARTER,David Carter,Accounts Payable,F110
+USR_BENNETT,Claire Bennett,Procurement,ME21N
+USR_BENNETT,Claire Bennett,Procurement,MIRO
+USR_BROOKS,Daniel Brooks,IT Basis,SU01
+USR_BROOKS,Daniel Brooks,IT Basis,F110
+USR_CLEAN,Hannah Lin,Treasury,FB03
+USR_CLEAN,Hannah Lin,Treasury,FBL1N

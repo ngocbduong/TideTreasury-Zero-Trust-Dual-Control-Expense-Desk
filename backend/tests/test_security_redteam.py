@@ -1,4 +1,4 @@
-"""Red-Team Security & Integration tests covering 7 attack vectors + GoBD DB immutability."""
+"""Red-Team Security & Integration tests covering 7 attack vectors + DB-level immutability."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def test_redteam_1_self_approval_blocked_and_logged(client):
         "/api/expenses",
         headers=_auth("token-cfo"),
         json={
-            "payee": "Cloud Hosting GmbH",
+            "payee": "Cloud Hosting Ltd",
             "iban_or_account": "DE12500105170648489890",
             "amount": 12_000,
             "currency": "EUR",
@@ -58,7 +58,7 @@ def test_redteam_2_sysadmin_privilege_escalation_blocked(client):
         "/api/expenses",
         headers=_auth("token-alice"),
         json={
-            "payee": "ERP Consulting AG",
+            "payee": "ERP Consulting Corp",
             "iban_or_account": "DE44500105175407324931",
             "amount": 8_500,
             "currency": "EUR",
@@ -109,7 +109,7 @@ def test_redteam_4_split_transaction_smurfing_escalates_quorum(client):
         "/api/expenses",
         headers=_auth("token-alice"),
         json={
-            "payee": "Split Vendor GmbH",
+            "payee": "Split Vendor Corp",
             "iban_or_account": iban,
             "amount": 3_000,
             "currency": "USD",
@@ -125,7 +125,7 @@ def test_redteam_4_split_transaction_smurfing_escalates_quorum(client):
         "/api/expenses",
         headers=_auth("token-alice"),
         json={
-            "payee": "Split Vendor GmbH",
+            "payee": "Split Vendor Corp",
             "iban_or_account": iban,
             "amount": 2_600,
             "currency": "USD",
@@ -141,7 +141,7 @@ def test_redteam_4_split_transaction_smurfing_escalates_quorum(client):
     assert any(f["rule_id"] == "FRAUD-SPLIT-TX" for f in d2["risk_flags"])
 
 
-def test_redteam_5_gobd_db_trigger_blocks_audit_ledger_update_and_delete(client):
+def test_redteam_5_db_trigger_blocks_audit_ledger_update_and_delete(client):
     tc, db_file, _ = client
     tc.post(
         "/api/expenses",
@@ -153,14 +153,14 @@ def test_redteam_5_gobd_db_trigger_blocks_audit_ledger_update_and_delete(client)
             "currency": "EUR",
             "category": "Ops",
             "priority": "STANDARD",
-            "invoice_ref": "INV-GOBD-1",
+            "invoice_ref": "INV-IMMUT-1",
         },
     )
     conn = sqlite3.connect(str(db_file))
     try:
-        with pytest.raises(sqlite3.IntegrityError, match="GoBD Violation"):
+        with pytest.raises(sqlite3.IntegrityError, match="Immutability Violation"):
             conn.execute("UPDATE audit_ledger SET details = 'HACKED' WHERE seq_id = 1")
-        with pytest.raises(sqlite3.IntegrityError, match="GoBD Violation"):
+        with pytest.raises(sqlite3.IntegrityError, match="Immutability Violation"):
             conn.execute("DELETE FROM audit_ledger WHERE seq_id = 1")
     finally:
         conn.close()
@@ -170,7 +170,7 @@ def test_redteam_6_idempotency_key_prevents_double_spend(client):
     tc, _, _ = client
     headers = {**_auth("token-alice"), "Idempotency-Key": "idem-unique-123"}
     payload = {
-        "payee": "Single Payout AG",
+        "payee": "Single Payout Corp",
         "iban_or_account": "DE22222222222222222222",
         "amount": 7_500,
         "currency": "EUR",

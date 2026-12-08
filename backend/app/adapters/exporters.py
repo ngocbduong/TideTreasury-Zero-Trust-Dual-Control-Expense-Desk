@@ -27,7 +27,7 @@ class JsonEvidenceExporter:
         payload = {
             "schema": "tidetreasury-audit-evidence-v2",
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-            "compliance_frameworks": ["IDW PS 330 (ITGC)", "GoBD", "ISO/IEC 27001 A.5/A.8", "EU DORA"],
+            "compliance_frameworks": ["SOX 404 / ITGC", "SOX 404", "ISO/IEC 27001 A.5/A.8", "EU DORA"],
             "integrity": {
                 "chain_valid": integrity_valid,
                 "total_entries": len(entries),

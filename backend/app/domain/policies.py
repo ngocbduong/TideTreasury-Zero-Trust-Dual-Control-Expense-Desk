@@ -33,7 +33,7 @@ class QuorumCalculator:
 
 
 class SegregationOfDutiesPolicy:
-    """Enforces Four-Eyes Principle (Vier-Augen-Prinzip), committee eligibility & no-sysadmin bypass."""
+    """Enforces Four-Eyes Principle (SoD), committee eligibility & no-sysadmin bypass."""
 
     def evaluate(self, expense: Expense, actor: Actor, config: PolicyConfig) -> PolicyDecision:
         if expense.status in {ExpenseStatus.DISBURSED, ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}:
@@ -49,7 +49,7 @@ class SegregationOfDutiesPolicy:
                 allowed=False,
                 code="PRIVILEGE_ESCALATION_BLOCKED",
                 reason="IT SuperAdmin cannot sign financial disbursements (Privilege Paradox blocked).",
-                compliance_ref="ISO 27001 A.5.15 / IDW PS 330",
+                compliance_ref="ISO 27001 A.5.15 / SOX 404",
             )
 
         if not actor.is_committee:
@@ -65,7 +65,7 @@ class SegregationOfDutiesPolicy:
                 allowed=False,
                 code="SELF_APPROVAL_VIOLATION",
                 reason=f"Four-Eyes Violation: Requester {actor.name} cannot self-approve {expense.id}.",
-                compliance_ref="IDW PS 330 / Vier-Augen-Prinzip",
+                compliance_ref="SOX 404 / Four-Eyes Principle",
             )
 
         if any(sig.signer_id == actor.id for sig in expense.signatures):

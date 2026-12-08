@@ -93,7 +93,7 @@ class DuplicateInvoiceRule:
                     rule_id=self.rule_id,
                     severity="CRITICAL",
                     message=f"Duplicate invoice reference '{candidate.invoice_ref}' already exists in {dups}.",
-                    compliance_ref="IDW PS 330 / Duplicate Payment Control",
+                    compliance_ref="SOX 404 / Duplicate Payment Control",
                 )
             ]
         return []

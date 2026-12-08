@@ -1,4 +1,4 @@
-"""Application Service for Detective ERP/SAP Audit Scanning (GoBD-logged)."""
+"""Application Service for Detective ERP/SAP Audit Scanning (Immutable Ledger Logged)."""
 
 from __future__ import annotations
 

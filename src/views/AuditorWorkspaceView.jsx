@@ -202,7 +202,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
             </div>
           </div>
           <div className="card" style={{ padding: "14px 16px" }}>
-            <div style={{ fontSize: "0.78rem", opacity: 0.7 }}>GoBD Evidence Integrity</div>
+            <div style={{ fontSize: "0.78rem", opacity: 0.7 }}>Audit Ledger Integrity</div>
             <div style={{ fontSize: "1.15rem", fontWeight: 700, marginTop: "6px", color: ledgerIntegrity?.valid ? "#059669" : "#dc2626" }}>
               {ledgerIntegrity ? (ledgerIntegrity.valid ? "Verified (Immutable)" : "Tampered") : "—"}
             </div>

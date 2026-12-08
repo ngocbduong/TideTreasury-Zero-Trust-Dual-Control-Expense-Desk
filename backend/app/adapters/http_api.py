@@ -46,18 +46,18 @@ class SubmitExpenseRequest(BaseModel):
 
 _SAMPLE_SOD_CSV = (
     "user_id,full_name,department,tcode\n"
-    "USR_MUELLER,Klaus Mueller,Accounts Payable,XK01\n"
-    "USR_MUELLER,Klaus Mueller,Accounts Payable,F110\n"
-    "USR_SCHMIDT,Anna Schmidt,Procurement,ME21N\n"
-    "USR_SCHMIDT,Anna Schmidt,Procurement,MIRO\n"
-    "USR_CLEAN,Hannah Klein,Treasury,FB03"
+    "USR_CARTER,David Carter,Accounts Payable,XK01\n"
+    "USR_CARTER,David Carter,Accounts Payable,F110\n"
+    "USR_BENNETT,Claire Bennett,Procurement,ME21N\n"
+    "USR_BENNETT,Claire Bennett,Procurement,MIRO\n"
+    "USR_CLEAN,Hannah Lin,Treasury,FB03"
 )
 
 _SAMPLE_JET_CSV = (
     "doc_number,posting_date,user_id,vendor_or_account,amount,currency,entry_type,description\n"
-    "BKPF-0001,2026-11-14T22:30:00,USR_MUELLER,VEND-9001,50000.00,EUR,MANUAL,urgent Sonderbuchung year-end\n"
-    "BKPF-0002,2026-11-16T09:15:00,USR_SCHMIDT,VEND-SPLIT,3100.00,EUR,MANUAL,Consulting part 1\n"
-    "BKPF-0003,2026-11-16T14:40:00,USR_SCHMIDT,VEND-SPLIT,2450.00,EUR,MANUAL,Consulting part 2\n"
+    "BKPF-0001,2026-11-14T22:30:00,USR_CARTER,VEND-9001,50000.00,EUR,MANUAL,urgent override year-end\n"
+    "BKPF-0002,2026-11-16T09:15:00,USR_BENNETT,VEND-SPLIT,3100.00,EUR,MANUAL,Consulting part 1\n"
+    "BKPF-0003,2026-11-16T14:40:00,USR_BENNETT,VEND-SPLIT,2450.00,EUR,MANUAL,Consulting part 2\n"
     "BKPF-0005,2026-11-17T10:00:00,USR_CLEAN,VEND-1004,8123.45,EUR,AUTO,Regular cloud invoice"
 )
 

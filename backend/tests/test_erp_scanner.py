@@ -1,4 +1,4 @@
-"""Tests for Detective ERP/SAP Audit Scanner (SAP SoD, JET, Benford's Law & GoBD Ledger binding)."""
+"""Tests for Detective ERP/SAP Audit Scanner (SAP SoD, JET, Benford's Law & Immutable Ledger binding)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from app.adapters.http_api import create_app
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 
 
-def test_sap_sod_scanner_detects_conflicts_and_logs_to_gobd_ledger(tmp_path: Path):
+def test_sap_sod_scanner_detects_conflicts_and_logs_to_immutable_ledger(tmp_path: Path):
     app = create_app(db_path=tmp_path / "scan.db")
     tc = TestClient(app)
     csv_text = (SAMPLES / "sap_user_tcodes.csv").read_text(encoding="utf-8")
@@ -60,7 +60,7 @@ def test_journal_entry_scanner_detects_weekend_round_split_and_benford(tmp_path:
 
     # Verify adversarial prompt-injection text in BKPF-0001 still got flagged deterministically
     kw = [f for f in data["findings"] if f["rule_id"] == "JET-SENSITIVE-KEYWORD"]
-    assert any(f["target_id"] == "BKPF-0001" and "sonderbuchung" in f["details"]["keywords"] for f in kw)
+    assert any(f["target_id"] == "BKPF-0001" and "override" in f["details"]["keywords"] for f in kw)
 
     # Verify HBOS ML anomaly finding provides full per-feature explainability
     hbos = [f for f in data["findings"] if f["rule_id"] == "JET-ML-HBOS" and f["target_id"] == "BKPF-0001"]

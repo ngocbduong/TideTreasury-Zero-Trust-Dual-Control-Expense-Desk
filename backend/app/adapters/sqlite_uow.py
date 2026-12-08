@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.domain.erp_scanner import ExpectedPattern
 from app.domain.ledger import GENESIS_HASH, compute_entry_hash
 from app.domain.models import (
     AuditEntry,
@@ -73,6 +75,16 @@ BEFORE DELETE ON audit_ledger
 BEGIN
     SELECT RAISE(ABORT, 'Immutability Violation: audit_ledger is append-only (DELETE forbidden)');
 END;
+
+CREATE TABLE IF NOT EXISTS expected_patterns (
+    id TEXT PRIMARY KEY,
+    pattern_type TEXT NOT NULL,
+    pattern_value TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(pattern_type, pattern_value)
+);
 """
 
 
@@ -273,6 +285,64 @@ class _SQLiteAuditLedgerRepo:
         ]
 
 
+class _SQLiteExpectedPatternRepo:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def add(self, *, pattern_type: str, pattern_value: str, reason: str, created_by: str) -> ExpectedPattern:
+        ptype = pattern_type.strip().upper()
+        pval = pattern_value.strip().upper()
+        cur = self._conn.execute(
+            "SELECT * FROM expected_patterns WHERE pattern_type = ? AND pattern_value = ?",
+            (ptype, pval),
+        )
+        existing = cur.fetchone()
+        if existing:
+            return ExpectedPattern(
+                id=existing["id"],
+                pattern_type=existing["pattern_type"],
+                pattern_value=existing["pattern_value"],
+                reason=existing["reason"],
+                created_by=existing["created_by"],
+                created_at=existing["created_at"],
+            )
+        pid = f"PAT-{uuid.uuid4().hex[:8].upper()}"
+        ts = datetime.now(timezone.utc).isoformat()
+        self._conn.execute(
+            """
+            INSERT INTO expected_patterns (id, pattern_type, pattern_value, reason, created_by, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (pid, ptype, pval, reason.strip(), created_by, ts),
+        )
+        return ExpectedPattern(
+            id=pid,
+            pattern_type=ptype,
+            pattern_value=pval,
+            reason=reason.strip(),
+            created_by=created_by,
+            created_at=ts,
+        )
+
+    def list_all(self) -> List[ExpectedPattern]:
+        cur = self._conn.execute("SELECT * FROM expected_patterns ORDER BY created_at DESC")
+        return [
+            ExpectedPattern(
+                id=r["id"],
+                pattern_type=r["pattern_type"],
+                pattern_value=r["pattern_value"],
+                reason=r["reason"],
+                created_by=r["created_by"],
+                created_at=r["created_at"],
+            )
+            for r in cur.fetchall()
+        ]
+
+    def delete(self, pattern_id: str) -> bool:
+        cur = self._conn.execute("DELETE FROM expected_patterns WHERE id = ?", (pattern_id,))
+        return cur.rowcount > 0
+
+
 class SQLiteUnitOfWork:
     """Atomic Unit of Work guaranteeing Expense state + Audit Ledger commit together."""
 
@@ -287,6 +357,7 @@ class SQLiteUnitOfWork:
         self.expenses_read = repo
         self.expenses_write = repo
         self.audit_ledger = _SQLiteAuditLedgerRepo(self._conn)
+        self.expected_patterns = _SQLiteExpectedPatternRepo(self._conn)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

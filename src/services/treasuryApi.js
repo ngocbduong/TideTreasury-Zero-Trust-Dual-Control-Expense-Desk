@@ -41,8 +41,28 @@ export const treasuryApi = {
   health: () => fetch("/api/health").then((r) => (r.ok ? r.json() : Promise.reject(new Error("Backend offline")))),
   scanSapSod: (csvContent, actorId) =>
     apiRequest("/api/scanner/sap-sod", { method: "POST", actorId, body: { csv_content: csvContent } }),
-  scanJournalEntries: (csvContent, actorId) =>
-    apiRequest("/api/scanner/journal-entries", { method: "POST", actorId, body: { csv_content: csvContent } }),
+  scanJournalEntries: (csvContent, performanceMateriality, clearlyTrivial, actorId) =>
+    apiRequest("/api/scanner/journal-entries", {
+      method: "POST",
+      actorId,
+      body: {
+        csv_content: csvContent,
+        performance_materiality: Number(performanceMateriality) || 10000.0,
+        clearly_trivial: Number(clearlyTrivial) || 500.0,
+      },
+    }),
+  listExpectedPatterns: (actorId) => apiRequest("/api/scanner/expected-patterns", { actorId }),
+  addExpectedPattern: (patternType, patternValue, reason, actorId) =>
+    apiRequest("/api/scanner/expected-patterns", {
+      method: "POST",
+      actorId,
+      body: { pattern_type: patternType, pattern_value: patternValue, reason },
+    }),
+  deleteExpectedPattern: (patternId, actorId) =>
+    apiRequest(`/api/scanner/expected-patterns/${encodeURIComponent(patternId)}`, {
+      method: "DELETE",
+      actorId,
+    }),
   runAuditSampling: (csvContent, sampleSize, actorId) =>
     apiRequest("/api/scanner/audit-sampling", {
       method: "POST",

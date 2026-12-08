@@ -81,6 +81,14 @@ class JournalScanRequest(BaseModel):
         max_length=2_000_000,
         examples=[_SAMPLE_JET_CSV],
     )
+    performance_materiality: float = Field(default=10_000.0, gt=0)
+    clearly_trivial: float = Field(default=500.0, ge=0)
+
+
+class ExpectedPatternRequest(BaseModel):
+    pattern_type: str = Field(..., pattern="^(VENDOR_ACCOUNT|USER_ACCOUNT|DOC_RULE)$")
+    pattern_value: str = Field(..., min_length=2, max_length=120)
+    reason: str = Field(default="Verified recurring business pattern", max_length=300)
 
 
 class AuditSamplingRequest(BaseModel):
@@ -301,7 +309,36 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
 
     @app.post("/api/scanner/journal-entries")
     def scan_journal_entries(body: JournalScanRequest, actor: Actor = Depends(get_actor)):
-        return asdict(container.scanner_svc.scan_journal_entries(body.csv_content, actor))
+        return asdict(
+            container.scanner_svc.scan_journal_entries(
+                body.csv_content,
+                actor,
+                performance_materiality=body.performance_materiality,
+                clearly_trivial=body.clearly_trivial,
+            )
+        )
+
+    @app.get("/api/scanner/expected-patterns")
+    def list_expected_patterns(actor: Actor = Depends(get_actor)):
+        return [asdict(p) for p in container.scanner_svc.list_expected_patterns()]
+
+    @app.post("/api/scanner/expected-patterns")
+    def add_expected_pattern(body: ExpectedPatternRequest, actor: Actor = Depends(get_actor)):
+        return asdict(
+            container.scanner_svc.add_expected_pattern(
+                pattern_type=body.pattern_type,
+                pattern_value=body.pattern_value,
+                reason=body.reason,
+                actor=actor,
+            )
+        )
+
+    @app.delete("/api/scanner/expected-patterns/{pattern_id}")
+    def delete_expected_pattern(pattern_id: str, actor: Actor = Depends(get_actor)):
+        deleted = container.scanner_svc.delete_expected_pattern(pattern_id, actor)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Expected pattern not found")
+        return {"deleted": True, "pattern_id": pattern_id}
 
     @app.post("/api/scanner/audit-sampling")
     def run_audit_sampling(body: AuditSamplingRequest, actor: Actor = Depends(get_actor)):

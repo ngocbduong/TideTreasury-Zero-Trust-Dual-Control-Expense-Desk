@@ -9,7 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Dict, List, Protocol, Sequence, Set, Tuple
+from typing import Dict, List, Optional, Protocol, Sequence, Set, Tuple
 
 
 @dataclass(frozen=True)
@@ -43,6 +43,31 @@ class AuditFinding:
 
 
 @dataclass(frozen=True)
+class ExpectedPattern:
+    id: str
+    pattern_type: str       # VENDOR_ACCOUNT, USER_ACCOUNT, DOC_RULE
+    pattern_value: str      # e.g. "VEND-1004" or "USR_CLEAN|VEND-1004"
+    reason: str
+    created_by: str
+    created_at: str
+
+
+@dataclass(frozen=True)
+class DocumentRiskScore:
+    doc_number: str
+    user_id: str
+    vendor_or_account: str
+    amount: float
+    currency: str
+    composite_score: int    # 0 - 100
+    risk_tier: str          # CRITICAL (>=75), HIGH (>=50), MEDIUM (>=25), LOW (<25)
+    material: bool
+    triggered_rules: List[str]
+    hbos_score: float
+    summary: str
+
+
+@dataclass(frozen=True)
 class ScanReport:
     scan_type: str
     records_analyzed: int
@@ -51,6 +76,11 @@ class ScanReport:
     high_count: int
     input_sha256: str
     findings: List[AuditFinding]
+    risk_triage: List[DocumentRiskScore] = field(default_factory=list)
+    trivial_filtered_count: int = 0
+    suppressed_count: int = 0
+    performance_materiality: float = 0.0
+    clearly_trivial: float = 0.0
 
 
 # Classic SAP GRC Segregation of Duties conflict matrix (T-Code pairs)
@@ -414,6 +444,230 @@ class HbosAnomalyRule:
         return findings
 
 
+class FirstTwoDigitsBenfordRule:
+    """First-Two-Digits Benford's Law (10-99, Nigrini 2012) — pinpoints threshold-splitting & clustering spikes."""
+
+    rule_id = "JET-BENFORD-FTD"
+
+    def __init__(self, min_samples: int = 12, z_threshold: float = 2.58) -> None:
+        self._min_samples = min_samples
+        self._z_threshold = z_threshold
+
+    def evaluate(self, entries: Sequence[JournalEntryRow]) -> List[AuditFinding]:
+        ftd_values: List[int] = []
+        for e in entries:
+            val = abs(e.amount)
+            if val < 10.0:
+                continue
+            digits = re.sub(r"[^0-9]", "", f"{val:.2f}").lstrip("0")
+            if len(digits) >= 2:
+                ftd = int(digits[:2])
+                if 10 <= ftd <= 99:
+                    ftd_values.append(ftd)
+
+        n = len(ftd_values)
+        if n < self._min_samples:
+            return []
+
+        counts = Counter(ftd_values)
+        spikes: List[Dict[str, object]] = []
+        for d in range(10, 100):
+            expected_p = math.log10(1.0 + 1.0 / d)
+            observed_p = counts[d] / n
+            if counts[d] < 2 or observed_p <= expected_p:
+                continue
+            # Z-statistic with continuity correction (Nigrini)
+            se = math.sqrt((expected_p * (1.0 - expected_p)) / n)
+            diff = abs(observed_p - expected_p) - (1.0 / (2.0 * n))
+            z = (diff / se) if (se > 0 and diff > 0) else 0.0
+            if z >= self._z_threshold:
+                spikes.append(
+                    {
+                        "two_digits": d,
+                        "count": counts[d],
+                        "observed_pct": round(observed_p * 100.0, 2),
+                        "expected_pct": round(expected_p * 100.0, 2),
+                        "z_stat": round(z, 2),
+                    }
+                )
+
+        if not spikes:
+            return []
+
+        spikes.sort(key=lambda s: -float(s["z_stat"]))
+        top = spikes[:5]
+        top_labels = ", ".join(f"{s['two_digits']}xx (Z={s['z_stat']})" for s in top)
+        return [
+            AuditFinding(
+                rule_id=self.rule_id,
+                severity="HIGH" if float(top[0]["z_stat"]) >= 3.5 else "MEDIUM",
+                target_id="POPULATION-FTD",
+                summary=(
+                    f"First-Two-Digits Benford (10-99) detected {len(spikes)} statistically significant "
+                    f"digit spike(s): {top_labels}."
+                ),
+                compliance_ref="ISA 240 / Nigrini First-Two-Digits Benford Analysis",
+                details={"sample_size": n, "spike_count": len(spikes), "top_spikes": top},
+            )
+        ]
+
+
+class CoOccurrenceGraphRule:
+    """Double-Entry Co-Occurrence Graph (O(n), local, zero-LLM) — flags rare (user, account, type) edges."""
+
+    rule_id = "JET-GRAPH-RARE-EDGE"
+
+    def __init__(self, min_samples: int = 8, min_amount: float = 5_000.0) -> None:
+        self._min_samples = min_samples
+        self._min_amount = min_amount
+
+    def evaluate(self, entries: Sequence[JournalEntryRow]) -> List[AuditFinding]:
+        if len(entries) < self._min_samples:
+            return []
+
+        user_acct_edges = Counter((e.user_id.strip().upper(), e.vendor_or_account.strip().upper()) for e in entries)
+        user_degree = Counter(e.user_id.strip().upper() for e in entries)
+        acct_degree = Counter(e.vendor_or_account.strip().upper() for e in entries)
+        n = len(entries)
+
+        findings: List[AuditFinding] = []
+        for e in entries:
+            amt = abs(e.amount)
+            if amt < self._min_amount:
+                continue
+            u = e.user_id.strip().upper()
+            a = e.vendor_or_account.strip().upper()
+            edge_support = user_acct_edges[(u, a)]
+            # Rare edge: first-ever posting between this user & vendor/account, AND rare user/manual combo
+            if edge_support == 1 and e.entry_type.strip().upper() == "MANUAL":
+                rarity = round(1.0 - (user_degree[u] * acct_degree[a]) / float(n * n), 4)
+                findings.append(
+                    AuditFinding(
+                        rule_id=self.rule_id,
+                        severity="HIGH" if amt >= 25_000.0 else "MEDIUM",
+                        target_id=e.doc_number,
+                        summary=(
+                            f"Rare GL co-occurrence edge: {e.user_id} -> {e.vendor_or_account} (MANUAL, "
+                            f"{e.currency} {amt:,.2f}) appears only once in graph (rarity={rarity:.3f})."
+                        ),
+                        compliance_ref="ISA 240 / Graph-Based Accounting Anomaly Detection",
+                        details={
+                            "user_id": e.user_id,
+                            "vendor_or_account": e.vendor_or_account,
+                            "edge_support": edge_support,
+                            "graph_rarity": rarity,
+                            "amount": amt,
+                        },
+                    )
+                )
+        return findings
+
+
+def _matches_expected_pattern(
+    entry: Optional[JournalEntryRow],
+    finding: AuditFinding,
+    patterns: Sequence[ExpectedPattern],
+) -> bool:
+    for p in patterns:
+        ptype = p.pattern_type.upper()
+        pval = p.pattern_value.strip().upper()
+        if ptype == "VENDOR_ACCOUNT" and entry and entry.vendor_or_account.strip().upper() == pval:
+            return True
+        if ptype == "USER_ACCOUNT" and entry:
+            combo = f"{entry.user_id.strip().upper()}|{entry.vendor_or_account.strip().upper()}"
+            if combo == pval:
+                return True
+        if ptype == "DOC_RULE":
+            combo = f"{finding.target_id.strip().upper()}|{finding.rule_id.strip().upper()}"
+            if combo == pval or finding.target_id.strip().upper() == pval:
+                return True
+    return False
+
+
+def build_risk_triage_queue(
+    entries: Sequence[JournalEntryRow],
+    raw_findings: Sequence[AuditFinding],
+    *,
+    performance_materiality: float = 10_000.0,
+    clearly_trivial: float = 500.0,
+    expected_patterns: Sequence[ExpectedPattern] = (),
+) -> Tuple[List[AuditFinding], List[DocumentRiskScore], int, int]:
+    """Reduces False Positives via Materiality filtering, Expected Pattern suppression, and 0-100 Risk Scoring."""
+    entry_by_doc: Dict[str, JournalEntryRow] = {}
+    for e in entries:
+        entry_by_doc.setdefault(e.doc_number.strip().upper(), e)
+
+    filtered: List[AuditFinding] = []
+    trivial_filtered = 0
+    suppressed = 0
+
+    for f in raw_findings:
+        doc_key = f.target_id.strip().upper()
+        entry = entry_by_doc.get(doc_key)
+        if expected_patterns and _matches_expected_pattern(entry, f, expected_patterns):
+            suppressed += 1
+            continue
+        if entry is not None and abs(entry.amount) < clearly_trivial and f.severity != "CRITICAL":
+            trivial_filtered += 1
+            continue
+        filtered.append(f)
+
+    # Aggregate findings per document into a prioritized 0-100 Composite Risk Score
+    sev_weight = {"CRITICAL": 40, "HIGH": 25, "MEDIUM": 12, "LOW": 5}
+    by_doc: Dict[str, List[AuditFinding]] = {}
+    for f in filtered:
+        doc_key = f.target_id.strip().upper()
+        if doc_key in entry_by_doc:
+            by_doc.setdefault(doc_key, []).append(f)
+
+    triage: List[DocumentRiskScore] = []
+    for doc_key, doc_findings in by_doc.items():
+        e = entry_by_doc[doc_key]
+        amt = abs(e.amount)
+        rule_pts = sum(sev_weight.get(f.severity, 10) for f in doc_findings)
+        hbos_val = max(
+            (float(f.details.get("hbos_score", 0.0)) for f in doc_findings if f.rule_id == "JET-ML-HBOS"),
+            default=0.0,
+        )
+        hbos_boost = min(25.0, hbos_val * 3.0) if hbos_val > 0 else 0.0
+
+        raw_score = rule_pts + hbos_boost
+        if amt >= performance_materiality:
+            raw_score *= 1.25
+        elif amt < clearly_trivial:
+            raw_score *= 0.35
+
+        score = max(0, min(100, int(round(raw_score))))
+        if score >= 75:
+            tier = "CRITICAL"
+        elif score >= 50:
+            tier = "HIGH"
+        elif score >= 25:
+            tier = "MEDIUM"
+        else:
+            tier = "LOW"
+
+        rules = sorted({f.rule_id for f in doc_findings})
+        triage.append(
+            DocumentRiskScore(
+                doc_number=e.doc_number,
+                user_id=e.user_id,
+                vendor_or_account=e.vendor_or_account,
+                amount=round(amt, 2),
+                currency=e.currency,
+                composite_score=score,
+                risk_tier=tier,
+                material=amt >= performance_materiality,
+                triggered_rules=rules,
+                hbos_score=round(hbos_val, 2),
+                summary=doc_findings[0].summary,
+            )
+        )
+
+    triage.sort(key=lambda x: (-x.composite_score, -x.amount))
+    return filtered, triage, trivial_filtered, suppressed
+
+
 class JournalAuditEngine:
     """Open/Closed registry executing all configured JournalAuditRule strategies."""
 
@@ -426,6 +680,8 @@ class JournalAuditEngine:
                 RoundNumberRule(),
                 SplitPayoutErpRule(),
                 BenfordLawRule(),
+                FirstTwoDigitsBenfordRule(),
+                CoOccurrenceGraphRule(),
                 HbosAnomalyRule(),
             ]
         )

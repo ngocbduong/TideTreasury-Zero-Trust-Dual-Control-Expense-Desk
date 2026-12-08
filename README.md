@@ -40,7 +40,7 @@
 | **Big 4 Audit Readiness** | Independent External Audit Evidence | One-click `GET /api/audit/export?fmt=json|csv` with cryptographic root hash & chain verification status |
 | **ISA 315 / 320 / 520 (Planning & Analytical Review)** | Risk Assessment, Materiality & Preliminary Variance Analysis | `POST /api/planning/analytical-review` checks Trial Balance Debit/Credit & Roll-Forward integrity, computes Overall/Performance/Clearly Trivial Materiality (OM/PM/CTT), runs CY vs PY Horizontal Flux & Financial Ratios (Gross Margin, DSO, DIO, DPO), and outputs In-Scope Audit Cycles & Target Assertions |
 | **ISA 330 / Full-IFRS (12 Cycles & Assertions)** | Materiality-Aware Substantive Testing across Balance Sheet, P&L & Cash Flow (12×6 Matrix) | `POST /api/audit/cycles/analyze` runs 30 substantive tests across all 12 Full-IFRS cycles (`Revenue & AR`, `Purchases & AP`, `Cash & Bank`, `Inventory & COGS`, `Fixed & Intangible Assets` IAS 16/38/36, `Leases` IFRS 16, `Payroll & Benefits` IAS 19, `Provisions` IAS 37, `Income Taxes` IAS 12, `Equity/Loans/Finance Costs` IAS 1/23/24, `FX Revaluation` IAS 21, and `P&L / Cash Flow / GL Closing` IAS 7 & ISA 240) |
-| **ISA 240 / SAP GRC (Detective)** | Post-Facto SAP SoD & Journal Entry Testing (JET) | `POST /api/scanner/sap-sod` (USR02/AGR_1251 T-Code conflicts) & `POST /api/scanner/journal-entries` (Sequence Gaps, Duplicate Docs, Sensitive Keywords, Weekend/Off-hours, Round Numbers, Split Payouts, Benford's Law, and local unsupervised **HBOS** anomaly scoring) logged immutably to `audit_ledger` |
+| **ISA 240 / SAP GRC (Detective & FP Reduction)** | Post-Facto SAP SoD, Journal Entry Testing & False Positive Reduction | `POST /api/scanner/sap-sod` (T-Code conflicts) & `POST /api/scanner/journal-entries` (Sequence Gaps, Duplicates, Sensitive Keywords, Weekend/Off-hours, Round Numbers, Split Payouts, 1st-Digit & **First-Two-Digits Benford 10–99**, **Co-Occurrence Graph Rare Edges**, local **HBOS** ML, **0–100 Hybrid Composite Risk Score + Materiality Filter**, and Human-in-the-Loop **`/api/scanner/expected-patterns`** whitelist logged immutably to `audit_ledger`) |
 
 ### Architecture Decision Record (ADR): Why Zero-LLM for Audit Scanning?
 Unlike cloud-LLM audit assistants, TideTreasury's detective engine intentionally uses **100% deterministic rules + local unsupervised statistical ML (HBOS, Benford MAD)** with **zero LLM API calls**:
@@ -60,7 +60,7 @@ docker compose up --build -d
 * Backend API & Swagger Docs: **`http://localhost:8000/docs`**
 * TideCloak Console: **`http://localhost:8080`** (`admin` / `password`)
 
-### 2. Run Backend Unit, Red-Team, Planning, Cycle Assertions & ERP Scanner Tests (19 Tests)
+### 2. Run Backend Unit, Red-Team, Planning, Cycle Assertions & False-Positive Tests (22 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt

@@ -114,6 +114,8 @@ export function useAuditScanner(actorId) {
   const [fiscalYearEnd, setFiscalYearEnd] = useState("2026-12-31");
   const [sodReport, setSodReport] = useState(null);
   const [jetReport, setJetReport] = useState(null);
+  const [lastJournalCsv, setLastJournalCsv] = useState(SAMPLE_SAP_JOURNAL_CSV);
+  const [expectedPatterns, setExpectedPatterns] = useState([]);
   const [samplingReport, setSamplingReport] = useState(null);
   const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
@@ -201,14 +203,17 @@ export function useAuditScanner(actorId) {
     async (csvText) => {
       setLoading(true);
       setError(null);
+      setLastJournalCsv(csvText);
       try {
-        const [jet, mus] = await Promise.all([
-          treasuryApi.scanJournalEntries(csvText, actorId),
+        const [jet, mus, pats] = await Promise.all([
+          treasuryApi.scanJournalEntries(csvText, activePM, activeCTT, actorId),
           treasuryApi.runAuditSampling(csvText, sampleSize, actorId),
+          treasuryApi.listExpectedPatterns(actorId),
         ]);
         const integrity = await treasuryApi.verifyLedger(actorId);
         setJetReport(jet);
         setSamplingReport(mus);
+        setExpectedPatterns(pats);
         setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
@@ -216,7 +221,42 @@ export function useAuditScanner(actorId) {
         setLoading(false);
       }
     },
-    [actorId, sampleSize]
+    [actorId, sampleSize, activePM, activeCTT]
+  );
+
+  const markAsExpectedPattern = useCallback(
+    async (userId, vendorOrAccount) => {
+      setLoading(true);
+      setError(null);
+      try {
+        await treasuryApi.addExpectedPattern(
+          "USER_ACCOUNT",
+          `${userId}|${vendorOrAccount}`,
+          "Marked as recurring legitimate pattern by auditor",
+          actorId
+        );
+        await runJournalSuite(lastJournalCsv);
+      } catch (err) {
+        setError(err.message);
+        setLoading(false);
+      }
+    },
+    [actorId, lastJournalCsv, runJournalSuite]
+  );
+
+  const removeExpectedPattern = useCallback(
+    async (patternId) => {
+      setLoading(true);
+      setError(null);
+      try {
+        await treasuryApi.deleteExpectedPattern(patternId, actorId);
+        await runJournalSuite(lastJournalCsv);
+      } catch (err) {
+        setError(err.message);
+        setLoading(false);
+      }
+    },
+    [actorId, lastJournalCsv, runJournalSuite]
   );
 
   const handleFileUpload = useCallback(
@@ -266,6 +306,7 @@ export function useAuditScanner(actorId) {
     activeCTT,
     sodReport,
     jetReport,
+    expectedPatterns,
     samplingReport,
     ledgerIntegrity,
     sampleSize,
@@ -274,6 +315,8 @@ export function useAuditScanner(actorId) {
     runCycleAudit,
     runSodScan,
     runJournalSuite,
+    markAsExpectedPattern,
+    removeExpectedPattern,
     handleFileUpload,
     exportWorkpaper,
   };

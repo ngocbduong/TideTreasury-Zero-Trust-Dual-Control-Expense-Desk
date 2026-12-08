@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Protocol
 
+from app.domain.erp_scanner import ExpectedPattern
 from app.domain.models import AuditEntry, Expense
 
 
@@ -33,10 +34,17 @@ class AuditLedgerRepo(Protocol):
     def list_all(self) -> List[AuditEntry]: ...
 
 
+class ExpectedPatternRepo(Protocol):
+    def add(self, *, pattern_type: str, pattern_value: str, reason: str, created_by: str) -> ExpectedPattern: ...
+    def list_all(self) -> List[ExpectedPattern]: ...
+    def delete(self, pattern_id: str) -> bool: ...
+
+
 class UnitOfWork(Protocol):
     expenses_read: ExpenseReadRepo
     expenses_write: ExpenseWriteRepo
     audit_ledger: AuditLedgerRepo
+    expected_patterns: ExpectedPatternRepo
 
     def __enter__(self) -> "UnitOfWork": ...
     def __exit__(self, exc_type, exc_val, exc_tb) -> None: ...

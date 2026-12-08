@@ -141,7 +141,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               >
                 <option value="revenue">Revenue (1%)</option>
                 <option value="pbt">Pre-Tax Profit (5%)</option>
-                <option value="total_assets">Total Assets (1.5%)</option>
+                <option value="total_assets">Total Assets (1%)</option>
               </select>
             </label>
             <label style={{ fontSize: "0.82rem" }}>
@@ -305,7 +305,14 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
                   <div style={{ fontSize: "1.2rem", fontWeight: 700, marginTop: "4px", color: "#2563eb" }}>
                     €{planningReport.materiality.performance_materiality.toLocaleString()}
                   </div>
-                  <div style={{ fontSize: "0.74rem", opacity: 0.7 }}>75% of OM (Scoping threshold)</div>
+                  <div style={{ fontSize: "0.74rem", opacity: 0.7 }}>
+                    {Math.round(
+                      (planningReport.materiality.performance_materiality /
+                        (planningReport.materiality.overall_materiality || 1)) *
+                        100
+                    )}
+                    % of OM (Scoping threshold)
+                  </div>
                 </div>
                 <div style={{ padding: "12px 14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
                   <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>Clearly Trivial (CTT)</div>

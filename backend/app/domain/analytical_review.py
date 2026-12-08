@@ -322,8 +322,8 @@ class PreliminaryAnalyticalEngine:
         cogs_cy = _sum(lambda r: r.category == "COGS", "cy_closing")
         ar_py = _sum(lambda r: "receivable" in r.account_name.lower(), "py_closing")
         ar_cy = _sum(lambda r: "receivable" in r.account_name.lower(), "cy_closing")
-        inv_py = _sum(lambda r: r.audit_cycle == "Inventory", "py_closing")
-        inv_cy = _sum(lambda r: r.audit_cycle == "Inventory", "cy_closing")
+        inv_py = _sum(lambda r: r.category == "ASSET" and r.audit_cycle == "Inventory", "py_closing")
+        inv_cy = _sum(lambda r: r.category == "ASSET" and r.audit_cycle == "Inventory", "cy_closing")
         ap_py = _sum(lambda r: "payable" in r.account_name.lower(), "py_closing")
         ap_cy = _sum(lambda r: "payable" in r.account_name.lower(), "cy_closing")
 

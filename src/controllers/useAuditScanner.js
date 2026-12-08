@@ -39,11 +39,11 @@ export const SAMPLE_TRIAL_BALANCE_CSV = `account_code,account_name,category,audi
 1600,Property Plant & Equipment,ASSET,Fixed Assets,950000,950000,180000,110000,1020000
 2000,Accounts Payable,LIABILITY,Purchases & AP,310000,310000,1400000,1440000,350000
 2500,Long-Term Bank Loan,LIABILITY,Equity & Financing,500000,500000,80000,80000,500000
-3000,Share Capital & Retained Earnings,EQUITY,Equity & Financing,1230000,1230000,0,480000,1710000
+3000,Share Capital & Retained Earnings,EQUITY,Equity & Financing,1230000,1230000,0,230000,1460000
 4000,Product Revenue,REVENUE,Revenue & AR,2100000,0,50000,2675000,2625000
 5000,Cost of Goods Sold,COGS,Inventory,1260000,0,1410000,15000,1395000
 6100,Payroll & Admin OpEx,OPEX,Payroll & OpEx,520000,0,610000,10000,600000
-6200,Marketing & Consulting OpEx,OPEX,Payroll & OpEx,180000,0,630000,0,630000`;
+6200,Marketing & Consulting OpEx,OPEX,Payroll & OpEx,180000,0,380000,0,380000`;
 
 export function useAuditScanner(actorId) {
   const [loading, setLoading] = useState(false);

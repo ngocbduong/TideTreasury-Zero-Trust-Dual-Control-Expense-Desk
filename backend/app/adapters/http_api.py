@@ -9,6 +9,7 @@ from typing import Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -153,8 +154,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     app = FastAPI(
         title="TideTreasury v2.0 — Zero-Trust Dual-Control & GRC API",
         version="2.0.0",
+        docs_url=None,
     )
     app.state.container = container
+
+    @app.get("/docs", include_in_schema=False)
+    def custom_swagger_ui():
+        return get_swagger_ui_html(
+            openapi_url=app.openapi_url or "/openapi.json",
+            title=f"{app.title} — Swagger UI",
+            swagger_js_url="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui-bundle.min.js",
+            swagger_css_url="https://cdnjs.cloudflare.com/ajax/libs/swagger-ui/5.17.14/swagger-ui.min.css",
+        )
 
     app.add_middleware(
         CORSMiddleware,

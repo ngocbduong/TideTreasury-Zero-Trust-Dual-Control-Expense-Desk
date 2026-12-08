@@ -140,6 +140,16 @@ export const treasuryApi = {
     fd.append("file", file);
     return apiUpload("/api/upload/scanner/sap-sod", fd, actorId);
   },
+  vouchDocument: ({ file, expectedDocNumber, expectedAmount, expectedDate, expectedIban, ocrTextOverride }, actorId) => {
+    const fd = new FormData();
+    fd.append("expected_doc_number", expectedDocNumber);
+    fd.append("expected_amount", String(Number(expectedAmount) || 0));
+    if (expectedDate) fd.append("expected_date", expectedDate);
+    if (expectedIban) fd.append("expected_iban", expectedIban);
+    if (ocrTextOverride) fd.append("ocr_text_override", ocrTextOverride);
+    if (file) fd.append("file", file);
+    return apiUpload("/api/vouching/verify", fd, actorId);
+  },
   downloadEvidence: async (fmt, actorId) => {
     const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
       headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },

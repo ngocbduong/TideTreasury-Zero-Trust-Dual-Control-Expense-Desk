@@ -19,6 +19,9 @@ const SEVERITY_COLORS = {
   MEDIUM: { bg: "rgba(59, 130, 246, 0.14)", color: "#2563eb", border: "rgba(59, 130, 246, 0.4)" },
   LOW: { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "rgba(16, 185, 129, 0.4)" },
   PASS: { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "rgba(16, 185, 129, 0.4)" },
+  MATCHED: { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "rgba(16, 185, 129, 0.4)" },
+  MISMATCH: { bg: "rgba(239, 68, 68, 0.14)", color: "#dc2626", border: "rgba(239, 68, 68, 0.4)" },
+  NEEDS_REVIEW: { bg: "rgba(245, 158, 11, 0.14)", color: "#d97706", border: "rgba(245, 158, 11, 0.4)" },
   NORMAL: { bg: "rgba(16, 185, 129, 0.10)", color: "#059669", border: "rgba(16, 185, 129, 0.35)" },
   "N/A": { bg: "rgba(148, 163, 184, 0.12)", color: "#94a3b8", border: "rgba(148, 163, 184, 0.3)" },
   NOT_TESTED: { bg: "rgba(148, 163, 184, 0.12)", color: "#94a3b8", border: "rgba(148, 163, 184, 0.3)" },
@@ -76,6 +79,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
     jetReport,
     expectedPatterns,
     samplingReport,
+    vouchingReport,
     ledgerIntegrity,
     sampleSize,
     setSampleSize,
@@ -83,6 +87,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
     runCycleAudit,
     runSodScan,
     runJournalSuite,
+    runVouching,
     markAsExpectedPattern,
     removeExpectedPattern,
     handleFileUpload,
@@ -94,6 +99,10 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [severityFilter, setSeverityFilter] = useState("ALL");
   const [findingsPage, setFindingsPage] = useState(1);
+  const [vouchDocNo, setVouchDocNo] = useState("BKPF-0001");
+  const [vouchAmount, setVouchAmount] = useState("50000");
+  const [vouchDate, setVouchDate] = useState("2026-12-30");
+  const [vouchIban, setVouchIban] = useState("NL91ABNA0417164300");
   const PAGE_SIZE = 25;
 
   const totalFindings = (sodReport?.findings_count || 0) + (jetReport?.findings_count || 0);
@@ -381,7 +390,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
       )}
 
       {/* Results Sub-Tabs */}
-      {(planningReport || cycleReport || sodReport || jetReport || samplingReport) && (
+      {(planningReport || cycleReport || sodReport || jetReport || samplingReport || vouchingReport) && (
         <div className="card" style={{ padding: "18px" }}>
           <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
             <button className={`tab-btn ${subTab === "planning" ? "active" : ""}`} onClick={() => setSubTab("planning")}>
@@ -395,6 +404,9 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
             </button>
             <button className={`tab-btn ${subTab === "sampling" ? "active" : ""}`} onClick={() => setSubTab("sampling")}>
               MUS Sample &amp; Stratification ({samplingReport?.mus_sample?.selected_count || 0})
+            </button>
+            <button className={`tab-btn ${subTab === "vouching" ? "active" : ""}`} onClick={() => setSubTab("vouching")}>
+              OCR Vouching (ISA 500)
             </button>
             <button className={`tab-btn ${subTab === "sod" ? "active" : ""}`} onClick={() => setSubTab("sod")}>
               SAP Access Conflicts ({sodReport?.findings_count || 0})
@@ -975,6 +987,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
                       <th style={{ padding: "6px" }}>Amount</th>
                       <th style={{ padding: "6px" }}>Vendor / Account</th>
                       <th style={{ padding: "6px" }}>Posted By</th>
+                      <th style={{ padding: "6px" }}>ISA 500 Vouch</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -984,11 +997,144 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
                         <td style={{ padding: "6px" }}>€{d.amount.toLocaleString()}</td>
                         <td style={{ padding: "6px" }}>{d.vendor_or_account}</td>
                         <td style={{ padding: "6px" }}>{d.user_id}</td>
+                        <td style={{ padding: "6px" }}>
+                          <button
+                            className="btn btn-secondary"
+                            style={{ padding: "3px 8px", fontSize: "0.75rem" }}
+                            onClick={() => {
+                              setVouchDocNo(d.doc_number);
+                              setVouchAmount(String(d.amount));
+                              setSubTab("vouching");
+                            }}
+                          >
+                            Vouch Doc
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
+            </div>
+          )}
+
+          {subTab === "vouching" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px" }}>
+              <div>
+                <h4 style={{ margin: "0 0 6px" }}>Local Zero-LLM OCR Document Vouching (ISA 500)</h4>
+                <p style={{ margin: "0 0 12px", fontSize: "0.84rem", opacity: 0.78 }}>
+                  Upload a supporting invoice image (<code>.png</code>, <code>.jpg</code>), <code>.pdf</code>, or <code>.txt</code> to verify Amount, IBAN, and Cut-off Date against booked GL / MUS records.
+                </p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "10px", marginBottom: "10px" }}>
+                  <label style={{ fontSize: "0.8rem" }}>
+                    Expected Doc No:
+                    <input
+                      value={vouchDocNo}
+                      onChange={(e) => setVouchDocNo(e.target.value)}
+                      style={{ width: "100%", marginTop: "4px", padding: "5px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.8rem" }}>
+                    Expected Amount (€):
+                    <input
+                      type="number"
+                      value={vouchAmount}
+                      onChange={(e) => setVouchAmount(e.target.value)}
+                      style={{ width: "100%", marginTop: "4px", padding: "5px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.8rem" }}>
+                    Expected Date:
+                    <input
+                      type="date"
+                      value={vouchDate}
+                      onChange={(e) => setVouchDate(e.target.value)}
+                      style={{ width: "100%", marginTop: "4px", padding: "5px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+                    />
+                  </label>
+                  <label style={{ fontSize: "0.8rem" }}>
+                    Expected IBAN:
+                    <input
+                      value={vouchIban}
+                      onChange={(e) => setVouchIban(e.target.value)}
+                      style={{ width: "100%", marginTop: "4px", padding: "5px 8px", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+                    />
+                  </label>
+                </div>
+                <div style={{ display: "flex", gap: "10px", alignItems: "center", flexWrap: "wrap" }}>
+                  <input
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.pdf,.txt"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) {
+                        runVouching({
+                          file,
+                          expectedDocNumber: vouchDocNo,
+                          expectedAmount: vouchAmount,
+                          expectedDate: vouchDate,
+                          expectedIban: vouchIban,
+                        });
+                      }
+                    }}
+                    style={{ fontSize: "0.82rem" }}
+                  />
+                  <button
+                    className="btn btn-primary"
+                    disabled={loading}
+                    onClick={() =>
+                      runVouching({
+                        expectedDocNumber: vouchDocNo,
+                        expectedAmount: vouchAmount,
+                        expectedDate: vouchDate,
+                        expectedIban: vouchIban,
+                        ocrTextOverride: `COMMERCIAL INVOICE\nInvoice No: ${vouchDocNo}\nInvoice Date: 03/01/2027\nPay to IBAN: CY17002001280000001200527600\nGrand Total: EUR ${(Number(vouchAmount) * 0.89).toFixed(2)}\n`,
+                      })
+                    }
+                  >
+                    {loading ? "Vouching..." : "Run Sample Tampered Invoice Vouch"}
+                  </button>
+                </div>
+              </div>
+
+              {vouchingReport && (
+                <div style={{ padding: "14px", borderRadius: "8px", border: "1px solid var(--border-color)", display: "flex", flexDirection: "column", gap: "10px" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                    <SeverityBadge level={vouchingReport.verdict} />
+                    <strong>{vouchingReport.expected_doc_number}</strong>
+                    <span style={{ fontSize: "0.82rem", opacity: 0.75 }}>
+                      File: {vouchingReport.filename} ({vouchingReport.ocr_engine})
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "0.84rem", opacity: 0.85 }}>
+                    Extracted: Amount <strong>{vouchingReport.extracted.total_amount !== null ? `€${vouchingReport.extracted.total_amount.toLocaleString()}` : "N/A"}</strong> ·
+                    Date <strong>{vouchingReport.extracted.invoice_date || "N/A"}</strong> ·
+                    IBAN <strong>{vouchingReport.extracted.iban || "N/A"}</strong>
+                  </div>
+                  {vouchingReport.mismatches.length === 0 ? (
+                    <div style={{ color: "#059669", fontSize: "0.9rem", fontWeight: 600 }}>
+                      All extracted invoice fields match the booked General Ledger record.
+                    </div>
+                  ) : (
+                    vouchingReport.mismatches.map((m, idx) => (
+                      <div key={`${m.rule_id}-${idx}`} style={{ padding: "10px 12px", borderRadius: "6px", border: "1px solid rgba(239, 68, 68, 0.35)" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                          <SeverityBadge level={m.severity} />
+                          <strong>{m.rule_id}</strong>
+                          <span style={{ fontSize: "0.78rem", opacity: 0.8 }}>Assertion: {m.assertion}</span>
+                          <span style={{ fontSize: "0.78rem", opacity: 0.7 }}>{m.compliance_ref}</span>
+                        </div>
+                        <div style={{ marginTop: "4px", fontSize: "0.88rem" }}>{m.summary}</div>
+                      </div>
+                    ))
+                  )}
+                  {engineerMode && (
+                    <div style={{ fontSize: "0.76rem", opacity: 0.75 }}>
+                      Evidence SHA-256: <code>{vouchingReport.file_sha256}</code>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

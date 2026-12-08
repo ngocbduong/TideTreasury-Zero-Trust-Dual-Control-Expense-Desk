@@ -21,11 +21,13 @@ from app.adapters.auth_tidecloak import (
 )
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.file_ingestion import FileIngestionError, extract_csv_and_hash
+from app.adapters.ocr_adapter import OcrExtractionError
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
 from app.application.cycle_audit_svc import CycleAuditService
 from app.application.pipeline import ApprovalPipeline
 from app.application.planning_svc import PlanningService
 from app.application.scanner_svc import ErpScannerService
+from app.application.vouching_svc import VouchingService
 from app.application.services import (
     AuditService,
     DisbursementService,
@@ -184,6 +186,7 @@ class AppContainer:
         self.scanner_svc = ErpScannerService(uow_factory=self.uow_factory)
         self.planning_svc = PlanningService(uow_factory=self.uow_factory)
         self.cycle_audit_svc = CycleAuditService(uow_factory=self.uow_factory)
+        self.vouching_svc = VouchingService(uow_factory=self.uow_factory)
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -456,6 +459,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     ):
         csv_text, _ = await _ingest_upload(file)
         return asdict(container.scanner_svc.scan_sap_sod(csv_text, actor))
+
+    @app.post("/api/vouching/verify")
+    async def vouch_supporting_document(
+        expected_doc_number: str = Form(...),
+        expected_amount: float = Form(...),
+        expected_date: Optional[str] = Form(None),
+        expected_iban: Optional[str] = Form(None),
+        ocr_text_override: Optional[str] = Form(None),
+        file: Optional[UploadFile] = File(None),
+        actor: Actor = Depends(get_actor),
+    ):
+        raw_bytes = await file.read() if file is not None else b""
+        filename = (file.filename if file is not None else "inline_invoice.txt") or "inline_invoice.txt"
+        if not raw_bytes and not (ocr_text_override and ocr_text_override.strip()):
+            raise HTTPException(status_code=400, detail="Provide either an uploaded file or ocr_text_override.")
+        try:
+            report = container.vouching_svc.vouch_document(
+                filename=filename,
+                raw_bytes=raw_bytes,
+                actor=actor,
+                expected_doc_number=expected_doc_number,
+                expected_amount=expected_amount,
+                expected_date=expected_date,
+                expected_iban=expected_iban,
+                ocr_text_override=ocr_text_override,
+            )
+            return asdict(report)
+        except OcrExtractionError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     return app
 

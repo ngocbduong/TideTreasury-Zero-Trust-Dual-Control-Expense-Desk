@@ -117,6 +117,7 @@ export function useAuditScanner(actorId) {
   const [lastJournalCsv, setLastJournalCsv] = useState(SAMPLE_SAP_JOURNAL_CSV);
   const [expectedPatterns, setExpectedPatterns] = useState([]);
   const [samplingReport, setSamplingReport] = useState(null);
+  const [vouchingReport, setVouchingReport] = useState(null);
   const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
 
@@ -299,6 +300,24 @@ export function useAuditScanner(actorId) {
     [actorId, benchmark, pctThreshold, activePM, activeCTT, fiscalYearEnd, selectedCycles, sampleSize]
   );
 
+  const runVouching = useCallback(
+    async (params) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await treasuryApi.vouchDocument(params, actorId);
+        const integrity = await treasuryApi.verifyLedger(actorId);
+        setVouchingReport(res);
+        setLedgerIntegrity(integrity);
+      } catch (err) {
+        setError(err.message || "Document vouching failed.");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [actorId]
+  );
+
   const exportWorkpaper = useCallback(
     async (fmt) => {
       try {
@@ -332,6 +351,7 @@ export function useAuditScanner(actorId) {
     jetReport,
     expectedPatterns,
     samplingReport,
+    vouchingReport,
     ledgerIntegrity,
     sampleSize,
     setSampleSize,
@@ -339,6 +359,7 @@ export function useAuditScanner(actorId) {
     runCycleAudit,
     runSodScan,
     runJournalSuite,
+    runVouching,
     markAsExpectedPattern,
     removeExpectedPattern,
     handleFileUpload,

@@ -21,6 +21,7 @@ from app.adapters.auth_tidecloak import (
 )
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
+from app.application.cycle_audit_svc import CycleAuditService
 from app.application.pipeline import ApprovalPipeline
 from app.application.planning_svc import PlanningService
 from app.application.scanner_svc import ErpScannerService
@@ -116,6 +117,33 @@ class AnalyticalReviewRequest(BaseModel):
     pct_threshold: float = Field(default=15.0, ge=1.0, le=100.0)
 
 
+_SAMPLE_CYCLE_CSV = (
+    "doc_number,posting_date,account_code,account_name,audit_cycle,amount,entry_type,counterparty,description,due_date,service_date,po_ref,grn_ref,po_amount,grn_amount,bank_account,unit_cost,nrv,quantity\n"
+    "REV-9001,2026-12-30,4000,Product Revenue,Revenue & AR,95000,MANUAL,Nordic Retail Ltd,Year-end enterprise license shipment,,2027-01-03,,,,,,,,\n"
+    "AR-1002,2026-06-15,1200,Accounts Receivable,Revenue & AR,48000,AUTO,Alpine Logistics SA,Overdue Q2 invoice,2026-07-15,,,,,,,,,\n"
+    "AP-3001,2026-11-20,2000,Accounts Payable,Purchases & AP,62000,AUTO,CloudCore Vendor,Server cluster billing,,,PO-881,GRN-881,50000,50000,,,,\n"
+    "AP-3002,2027-01-06,2000,Accounts Payable,Purchases & AP,38000,AUTO,EuroLegal Advisory,Q4 legal audit accrual,,2026-12-20,PO-890,GRN-890,38000,38000,,,,\n"
+    "CSH-4001,2026-12-30,1000,Cash and Bank,Cash & Bank,120000,AUTO,Treasury Interbank,Year-end interbank transfer,,,,,,,,,,,\n"
+    "INV-5001,2026-12-31,1400,Merchandise Inventory,Inventory,80000,AUTO,Warehouse EU-1,Legacy hardware stock,,,,,,,,160,110,500\n"
+    "FA-6001,2026-10-12,1600,Property Plant & Equipment,Fixed Assets,24500,MANUAL,Facility Services,Routine HVAC repair and maintenance,,,,,,,,,,,\n"
+    "PAY-7001,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,6200,PAYROLL,Liam Connor,December salary,,,,,,,EU89370400440532013000,,,\n"
+    "PAY-7002,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,5900,PAYROLL,Ghost Contractor,December salary,,,,,,,EU89370400440532013000,,,\n"
+    "GL-8001,2027-01-04,3000,Suspense & Closing,GL Closing,110000,CLOSING,CFO Office,Top-side consolidation override adjustment,,,,,,,,,,,"
+)
+
+
+class CycleAuditRequest(BaseModel):
+    csv_content: str = Field(
+        ...,
+        min_length=10,
+        max_length=2_000_000,
+        examples=[_SAMPLE_CYCLE_CSV],
+    )
+    performance_materiality: float = Field(default=10_000.0, gt=0)
+    clearly_trivial: float = Field(default=500.0, ge=0)
+    fiscal_year_end: str = Field(default="2026-12-31", pattern=r"^\d{4}-\d{2}-\d{2}$")
+
+
 class AppContainer:
     """Wires concrete adapters into application services (single Composition Root)."""
 
@@ -145,6 +173,7 @@ class AppContainer:
         )
         self.scanner_svc = ErpScannerService(uow_factory=self.uow_factory)
         self.planning_svc = PlanningService(uow_factory=self.uow_factory)
+        self.cycle_audit_svc = CycleAuditService(uow_factory=self.uow_factory)
 
 
 def create_app(db_path: str | Path | None = None) -> FastAPI:
@@ -289,6 +318,18 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 actor,
                 benchmark=body.benchmark,
                 pct_threshold=body.pct_threshold,
+            )
+        )
+
+    @app.post("/api/audit/cycles/analyze")
+    def run_cycle_audit(body: CycleAuditRequest, actor: Actor = Depends(get_actor)):
+        return asdict(
+            container.cycle_audit_svc.run_cycle_audit(
+                body.csv_content,
+                actor,
+                performance_materiality=body.performance_materiality,
+                clearly_trivial=body.clearly_trivial,
+                fiscal_year_end=body.fiscal_year_end,
             )
         )
 

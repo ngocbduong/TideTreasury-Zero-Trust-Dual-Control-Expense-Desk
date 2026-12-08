@@ -5,17 +5,32 @@ import React, { useState } from "react";
 import {
   useAuditScanner,
   SAMPLE_TRIAL_BALANCE_CSV,
+  SAMPLE_CYCLE_TRANSACTIONS_CSV,
   SAMPLE_SAP_SOD_CSV,
   SAMPLE_SAP_JOURNAL_CSV,
 } from "../controllers/useAuditScanner.js";
 
 const SEVERITY_COLORS = {
   CRITICAL: { bg: "rgba(239, 68, 68, 0.14)", color: "#dc2626", border: "rgba(239, 68, 68, 0.4)" },
+  FAIL: { bg: "rgba(239, 68, 68, 0.14)", color: "#dc2626", border: "rgba(239, 68, 68, 0.4)" },
   HIGH: { bg: "rgba(245, 158, 11, 0.14)", color: "#d97706", border: "rgba(245, 158, 11, 0.4)" },
+  WARNING: { bg: "rgba(245, 158, 11, 0.14)", color: "#d97706", border: "rgba(245, 158, 11, 0.4)" },
   MEDIUM: { bg: "rgba(59, 130, 246, 0.14)", color: "#2563eb", border: "rgba(59, 130, 246, 0.4)" },
   LOW: { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "rgba(16, 185, 129, 0.4)" },
+  PASS: { bg: "rgba(16, 185, 129, 0.14)", color: "#059669", border: "rgba(16, 185, 129, 0.4)" },
   NORMAL: { bg: "rgba(16, 185, 129, 0.10)", color: "#059669", border: "rgba(16, 185, 129, 0.35)" },
+  "N/A": { bg: "rgba(148, 163, 184, 0.12)", color: "#94a3b8", border: "rgba(148, 163, 184, 0.3)" },
+  NOT_TESTED: { bg: "rgba(148, 163, 184, 0.12)", color: "#94a3b8", border: "rgba(148, 163, 184, 0.3)" },
 };
+
+const ASSERTION_COLS = [
+  "Existence/Occurrence",
+  "Completeness",
+  "Accuracy",
+  "Cut-off",
+  "Valuation",
+  "Classification",
+];
 
 function SeverityBadge({ level }) {
   const s = SEVERITY_COLORS[level] || SEVERITY_COLORS.MEDIUM;
@@ -42,10 +57,15 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
     loading,
     error,
     planningReport,
+    cycleReport,
     benchmark,
     setBenchmark,
     pctThreshold,
     setPctThreshold,
+    fiscalYearEnd,
+    setFiscalYearEnd,
+    activePM,
+    activeCTT,
     sodReport,
     jetReport,
     samplingReport,
@@ -53,6 +73,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
     sampleSize,
     setSampleSize,
     runPlanningReview,
+    runCycleAudit,
     runSodScan,
     runJournalSuite,
     handleFileUpload,
@@ -60,6 +81,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
   } = useAuditScanner(currentActorId);
 
   const [subTab, setSubTab] = useState("planning");
+  const [selectedCycle, setSelectedCycle] = useState("ALL");
 
   const totalFindings = (sodReport?.findings_count || 0) + (jetReport?.findings_count || 0);
   const totalCriticalHigh =
@@ -178,7 +200,45 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
         </div>
 
         <div className="card" style={{ padding: "18px" }}>
-          <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>1. General Ledger &amp; Sampling (BKPF / BSEG)</h3>
+          <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>1. Audit Cycles &amp; Assertions (ISA 330 / IFRS)</h3>
+          <p style={{ margin: "0 0 10px", fontSize: "0.85rem", opacity: 0.75 }}>
+            Runs substantive tests across 7 cycles (Cut-off, AR Aging, 3-Way Match, SURL, IAS 2 NRV, IAS 16 CapEx, Ghost Payroll IBAN, Top-Side Closing) using PM €{activePM.toLocaleString()}.
+          </p>
+          <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
+            <label style={{ fontSize: "0.82rem" }}>
+              FYE:{" "}
+              <input
+                type="date"
+                value={fiscalYearEnd}
+                onChange={(e) => setFiscalYearEnd(e.target.value)}
+                style={{ padding: "4px 6px", borderRadius: "6px", border: "1px solid var(--border-color)" }}
+              />
+            </label>
+            <input
+              type="file"
+              accept=".csv"
+              onChange={(e) => {
+                setSubTab("cycles");
+                handleFileUpload(e.target.files?.[0], "cycles");
+              }}
+              style={{ fontSize: "0.82rem" }}
+            />
+          </div>
+          <button
+            className="btn btn-primary"
+            disabled={loading}
+            onClick={() => {
+              setSelectedCycle("ALL");
+              setSubTab("cycles");
+              runCycleAudit(SAMPLE_CYCLE_TRANSACTIONS_CSV);
+            }}
+          >
+            {loading ? "Testing..." : "Run Sample 7-Cycle Audit"}
+          </button>
+        </div>
+
+        <div className="card" style={{ padding: "18px" }}>
+          <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>2. General Ledger &amp; Sampling (BKPF / BSEG)</h3>
           <p style={{ margin: "0 0 12px", fontSize: "0.85rem", opacity: 0.75 }}>
             Detects weekend/off-hours postings, split payouts, sequence gaps, duplicates, Benford anomalies, and builds your MUS sample.
           </p>
@@ -214,7 +274,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
         </div>
 
         <div className="card" style={{ padding: "18px" }}>
-          <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>2. User Access Conflicts (SAP USR02 / T-Codes)</h3>
+          <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>3. User Access Conflicts (SAP USR02 / T-Codes)</h3>
           <p style={{ margin: "0 0 12px", fontSize: "0.85rem", opacity: 0.75 }}>
             Identifies employees holding conflicting SAP permissions (e.g. Vendor Creation + Payment Execution).
           </p>
@@ -270,11 +330,14 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
       )}
 
       {/* Results Sub-Tabs */}
-      {(planningReport || sodReport || jetReport || samplingReport) && (
+      {(planningReport || cycleReport || sodReport || jetReport || samplingReport) && (
         <div className="card" style={{ padding: "18px" }}>
           <div style={{ display: "flex", gap: "8px", marginBottom: "16px", flexWrap: "wrap" }}>
             <button className={`tab-btn ${subTab === "planning" ? "active" : ""}`} onClick={() => setSubTab("planning")}>
               Planning &amp; Scoping ({planningReport?.significant_variances_count || 0} flags)
+            </button>
+            <button className={`tab-btn ${subTab === "cycles" ? "active" : ""}`} onClick={() => setSubTab("cycles")}>
+              Cycles &amp; Assertions ({cycleReport?.findings_count || 0})
             </button>
             <button className={`tab-btn ${subTab === "journal" ? "active" : ""}`} onClick={() => setSubTab("journal")}>
               Journal Anomalies ({jetReport?.findings_count || 0})
@@ -286,6 +349,139 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               SAP Access Conflicts ({sodReport?.findings_count || 0})
             </button>
           </div>
+
+          {subTab === "cycles" && cycleReport && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>
+              {/* Cycle Audit KPI Strip */}
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "10px" }}>
+                <div style={{ padding: "12px 14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>Active PM / CTT Threshold</div>
+                  <div style={{ fontSize: "1.05rem", fontWeight: 700, marginTop: "4px", color: "#2563eb" }}>
+                    €{cycleReport.performance_materiality.toLocaleString()} / €{cycleReport.clearly_trivial.toLocaleString()}
+                  </div>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>Material Findings (&ge; PM)</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, marginTop: "4px", color: "#dc2626" }}>
+                    {cycleReport.material_findings_count} <span style={{ fontSize: "0.82rem", opacity: 0.8 }}>/ {cycleReport.findings_count} total</span>
+                  </div>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>Critical Fraud / Cut-off Flags</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, marginTop: "4px", color: "#d97706" }}>
+                    {cycleReport.critical_count}
+                  </div>
+                </div>
+                <div style={{ padding: "12px 14px", borderRadius: "8px", border: "1px solid var(--border-color)" }}>
+                  <div style={{ fontSize: "0.76rem", opacity: 0.7 }}>Trivial Filtered (&lt; CTT)</div>
+                  <div style={{ fontSize: "1.2rem", fontWeight: 700, marginTop: "4px", color: "#059669" }}>
+                    {cycleReport.trivial_filtered_count}
+                  </div>
+                </div>
+              </div>
+
+              {/* 7x6 Audit Assertions Coverage Matrix */}
+              <div style={{ overflowX: "auto" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
+                  <h4 style={{ margin: 0 }}>7&times;6 Audit Cycles &amp; Assertions Coverage Matrix (click a row to filter)</h4>
+                  {selectedCycle !== "ALL" && (
+                    <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "0.78rem" }} onClick={() => setSelectedCycle("ALL")}>
+                      Show All Cycles
+                    </button>
+                  )}
+                </div>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.83rem" }}>
+                  <thead>
+                    <tr style={{ textAlign: "left", borderBottom: "1px solid var(--border-color)" }}>
+                      <th style={{ padding: "6px" }}>Audit Cycle</th>
+                      <th style={{ padding: "6px" }}>Status</th>
+                      <th style={{ padding: "6px" }}>Tested</th>
+                      {ASSERTION_COLS.map((a) => (
+                        <th key={a} style={{ padding: "6px", textAlign: "center" }}>{a}</th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {cycleReport.matrix.map((m) => (
+                      <tr
+                        key={m.audit_cycle}
+                        onClick={() => setSelectedCycle(selectedCycle === m.audit_cycle ? "ALL" : m.audit_cycle)}
+                        style={{
+                          borderBottom: "1px solid var(--border-color)",
+                          cursor: "pointer",
+                          backgroundColor: selectedCycle === m.audit_cycle ? "rgba(59, 130, 246, 0.12)" : "transparent",
+                        }}
+                      >
+                        <td style={{ padding: "6px", fontWeight: 600 }}>{m.audit_cycle}</td>
+                        <td style={{ padding: "6px" }}><SeverityBadge level={m.status} /></td>
+                        <td style={{ padding: "6px" }}>{m.entries_tested}</td>
+                        {ASSERTION_COLS.map((a) => (
+                          <td key={a} style={{ padding: "6px", textAlign: "center" }}>
+                            <SeverityBadge level={m.assertion_status[a] || "N/A"} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Substantive Findings List */}
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <h4 style={{ margin: 0 }}>
+                  Substantive Test Exceptions {selectedCycle !== "ALL" ? `— ${selectedCycle}` : "(All 7 Cycles)"}
+                </h4>
+                {cycleReport.findings
+                  .filter((f) => selectedCycle === "ALL" || f.audit_cycle === selectedCycle)
+                  .map((f, idx) => (
+                    <div
+                      key={`${f.rule_id}-${f.doc_number}-${idx}`}
+                      style={{
+                        padding: "12px 14px",
+                        borderRadius: "8px",
+                        border: "1px solid var(--border-color)",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "4px",
+                      }}
+                    >
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                        <SeverityBadge level={f.severity} />
+                        <strong>{f.doc_number}</strong>
+                        <span style={{ fontSize: "0.78rem", padding: "2px 7px", borderRadius: "6px", border: "1px solid var(--border-color)" }}>
+                          {f.audit_cycle}
+                        </span>
+                        <span style={{ fontSize: "0.78rem", opacity: 0.85 }}>
+                          Assertions: <strong>{f.assertions.join(", ")}</strong>
+                        </span>
+                        <span style={{ fontSize: "0.78rem", opacity: 0.7 }}>{f.compliance_ref}</span>
+                      </div>
+                      <div style={{ fontSize: "0.92rem" }}>{f.summary}</div>
+                      {engineerMode && (
+                        <pre
+                          style={{
+                            margin: "6px 0 0",
+                            padding: "8px",
+                            borderRadius: "6px",
+                            background: "rgba(15, 23, 42, 0.06)",
+                            fontSize: "0.75rem",
+                            overflowX: "auto",
+                          }}
+                        >
+                          {JSON.stringify({ rule_id: f.rule_id, material: f.material, details: f.details }, null, 2)}
+                        </pre>
+                      )}
+                    </div>
+                  ))}
+              </div>
+
+              {engineerMode && (
+                <div style={{ fontSize: "0.78rem", opacity: 0.75 }}>
+                  Cycle Dataset SHA-256: <code>{cycleReport.input_sha256}</code>
+                </div>
+              )}
+            </div>
+          )}
 
           {subTab === "planning" && planningReport && (
             <div style={{ display: "flex", flexDirection: "column", gap: "18px" }}>

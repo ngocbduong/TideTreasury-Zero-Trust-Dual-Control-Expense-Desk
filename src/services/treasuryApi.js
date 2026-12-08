@@ -59,6 +59,17 @@ export const treasuryApi = {
         pct_threshold: Number(pctThreshold) || 15.0,
       },
     }),
+  runCycleAudit: (csvContent, performanceMateriality, clearlyTrivial, fiscalYearEnd, actorId) =>
+    apiRequest("/api/audit/cycles/analyze", {
+      method: "POST",
+      actorId,
+      body: {
+        csv_content: csvContent,
+        performance_materiality: Number(performanceMateriality) || 10000.0,
+        clearly_trivial: Number(clearlyTrivial) || 500.0,
+        fiscal_year_end: fiscalYearEnd || "2026-12-31",
+      },
+    }),
   verifyLedger: (actorId) => apiRequest("/api/audit/verify", { actorId }),
   downloadEvidence: async (fmt, actorId) => {
     const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {

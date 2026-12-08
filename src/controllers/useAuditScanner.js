@@ -45,17 +45,39 @@ export const SAMPLE_TRIAL_BALANCE_CSV = `account_code,account_name,category,audi
 6100,Payroll & Admin OpEx,OPEX,Payroll & OpEx,520000,0,610000,10000,600000
 6200,Marketing & Consulting OpEx,OPEX,Payroll & OpEx,180000,0,380000,0,380000`;
 
+export const SAMPLE_CYCLE_TRANSACTIONS_CSV = `doc_number,posting_date,account_code,account_name,audit_cycle,amount,entry_type,counterparty,description,due_date,service_date,po_ref,grn_ref,po_amount,grn_amount,bank_account,unit_cost,nrv,quantity
+REV-9001,2026-12-30,4000,Product Revenue,Revenue & AR,95000,MANUAL,Nordic Retail Ltd,Year-end enterprise license shipment,,2027-01-03,,,,,,,,
+REV-9002,2027-01-05,4000,Product Revenue,Revenue & AR,-42000,CREDIT_MEMO,Nordic Retail Ltd,Post-year-end return credit memo,,,,,,,,,,
+AR-1002,2026-06-15,1200,Accounts Receivable,Revenue & AR,48000,AUTO,Alpine Logistics SA,Overdue Q2 invoice,2026-07-15,,,,,,,,,
+AP-3001,2026-11-20,2000,Accounts Payable,Purchases & AP,62000,AUTO,CloudCore Vendor,Server cluster billing,,,PO-881,GRN-881,50000,50000,,,,
+AP-3002,2027-01-06,2000,Accounts Payable,Purchases & AP,38000,AUTO,EuroLegal Advisory,Q4 legal audit accrual,,2026-12-20,PO-890,GRN-890,38000,38000,,,,
+AP-3003,2026-11-25,2000,Accounts Payable,Purchases & AP,18500,AUTO,Rapid Consulting,Unmatched advisory invoice,,,PO-901,,18500,,,,,
+CSH-4001,2026-12-30,1000,Cash and Bank,Cash & Bank,120000,AUTO,Treasury Interbank,Year-end interbank transfer,,,,,,,,,,,
+CSH-4002,2026-12-31,1000,Cash and Bank,Cash & Bank,35000,CASH_ADJ,Bank Reconciliation,Unreferenced manual cash adjustment,,,,,,,,,,,
+INV-5001,2026-12-31,1400,Merchandise Inventory,Inventory,80000,AUTO,Warehouse EU-1,Legacy hardware stock,,,,,,,,160,110,500
+INV-5002,2026-12-28,1400,Merchandise Inventory,Inventory,12000,AUTO,Warehouse EU-2,Negative stock balance,,,,,,,,40,45,-300
+FA-6001,2026-10-12,1600,Property Plant & Equipment,Fixed Assets,24500,MANUAL,Facility Services,Routine HVAC repair and maintenance,,,,,,,,,,,
+FA-6002,2026-09-01,1600,Property Plant & Equipment,Fixed Assets,85000,AUTO,Industrial Machinery,New CNC manufacturing press,,,,,,,,,,,
+PAY-7001,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,6200,PAYROLL,Liam Connor,December salary,,,,,,,EU89370400440532013000,,,
+PAY-7002,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,5900,PAYROLL,Ghost Contractor,December salary,,,,,,,EU89370400440532013000,,,
+GL-8001,2027-01-04,3000,Suspense & Closing,GL Closing,110000,CLOSING,CFO Office,Top-side consolidation override adjustment,,,,,,,,,,,`;
+
 export function useAuditScanner(actorId) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [planningReport, setPlanningReport] = useState(null);
+  const [cycleReport, setCycleReport] = useState(null);
   const [benchmark, setBenchmark] = useState("revenue");
   const [pctThreshold, setPctThreshold] = useState(15);
+  const [fiscalYearEnd, setFiscalYearEnd] = useState("2026-12-31");
   const [sodReport, setSodReport] = useState(null);
   const [jetReport, setJetReport] = useState(null);
   const [samplingReport, setSamplingReport] = useState(null);
   const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
+
+  const activePM = planningReport?.materiality?.performance_materiality ?? 10000;
+  const activeCTT = planningReport?.materiality?.clearly_trivial ?? 500;
 
   const runPlanningReview = useCallback(
     async (csvText) => {
@@ -73,6 +95,24 @@ export function useAuditScanner(actorId) {
       }
     },
     [actorId, benchmark, pctThreshold]
+  );
+
+  const runCycleAudit = useCallback(
+    async (csvText) => {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await treasuryApi.runCycleAudit(csvText, activePM, activeCTT, fiscalYearEnd, actorId);
+        const integrity = await treasuryApi.verifyLedger(actorId);
+        setCycleReport(res);
+        setLedgerIntegrity(integrity);
+      } catch (err) {
+        setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [actorId, activePM, activeCTT, fiscalYearEnd]
   );
 
   const runSodScan = useCallback(
@@ -122,12 +162,13 @@ export function useAuditScanner(actorId) {
       reader.onload = () => {
         const text = String(reader.result || "");
         if (mode === "planning") runPlanningReview(text);
+        else if (mode === "cycles") runCycleAudit(text);
         else if (mode === "sod") runSodScan(text);
         else runJournalSuite(text);
       };
       reader.readAsText(file, "utf-8");
     },
-    [runPlanningReview, runSodScan, runJournalSuite]
+    [runPlanningReview, runCycleAudit, runSodScan, runJournalSuite]
   );
 
   const exportWorkpaper = useCallback(
@@ -145,10 +186,15 @@ export function useAuditScanner(actorId) {
     loading,
     error,
     planningReport,
+    cycleReport,
     benchmark,
     setBenchmark,
     pctThreshold,
     setPctThreshold,
+    fiscalYearEnd,
+    setFiscalYearEnd,
+    activePM,
+    activeCTT,
     sodReport,
     jetReport,
     samplingReport,
@@ -156,6 +202,7 @@ export function useAuditScanner(actorId) {
     sampleSize,
     setSampleSize,
     runPlanningReview,
+    runCycleAudit,
     runSodScan,
     runJournalSuite,
     handleFileUpload,

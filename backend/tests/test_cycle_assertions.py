@@ -31,12 +31,12 @@ def test_cycle_assertion_engine_covers_all_7_cycles_and_builds_matrix(tmp_path: 
     assert resp.status_code == 200
     data = resp.json()
 
-    assert data["records_analyzed"] == 15
+    assert data["records_analyzed"] == 19
     assert data["performance_materiality"] == 10000.0
-    assert len(data["matrix"]) == 7
+    assert len(data["matrix"]) == 8
 
     rule_ids = {f["rule_id"] for f in data["findings"]}
-    # Verify all 7 cycle-specific substantive tests fired
+    # Verify all 8 cycle-specific substantive tests fired
     assert "REV-CUTOFF-PREMATURE" in rule_ids
     assert "REV-POST-YE-REVERSAL" in rule_ids
     assert "AR-AGING-ECL" in rule_ids
@@ -45,10 +45,14 @@ def test_cycle_assertion_engine_covers_all_7_cycles_and_builds_matrix(tmp_path: 
     assert "AP-SURL-UNRECORDED" in rule_ids
     assert "CASH-YE-KITING" in rule_ids
     assert "CASH-MANUAL-ADJ" in rule_ids
+    assert "CASH-OVERDRAFT-CLASS" in rule_ids
     assert "INV-NRV-WRITEDOWN" in rule_ids
     assert "INV-NEGATIVE-QTY" in rule_ids
     assert "FA-REPAIR-CAPITALIZED" in rule_ids
     assert "PAY-DUPLICATE-IBAN" in rule_ids
+    assert "LOAN-CURRENT-RECLASS" in rule_ids
+    assert "LOAN-RELATED-PARTY" in rule_ids
+    assert "EQ-UNAPPROVED-MOVEMENT" in rule_ids
     assert "GL-TOPSIDE-CLOSING" in rule_ids
 
     # Verify matrix rollup marks cycles with critical/material issues as FAIL
@@ -57,9 +61,12 @@ def test_cycle_assertion_engine_covers_all_7_cycles_and_builds_matrix(tmp_path: 
     assert matrix_map["Revenue & AR"]["assertion_status"]["Cut-off"] == "FAIL"
     assert matrix_map["Revenue & AR"]["assertion_status"]["Valuation"] == "FAIL"
     assert matrix_map["Purchases & AP"]["assertion_status"]["Completeness"] == "FAIL"
+    assert matrix_map["Cash & Bank"]["assertion_status"]["Classification"] == "FAIL"
     assert matrix_map["Inventory"]["assertion_status"]["Valuation"] == "FAIL"
     assert matrix_map["Fixed Assets"]["assertion_status"]["Classification"] == "FAIL"
     assert matrix_map["Payroll & OpEx"]["assertion_status"]["Existence/Occurrence"] == "FAIL"
+    assert matrix_map["Equity & Financing"]["status"] == "FAIL"
+    assert matrix_map["Equity & Financing"]["assertion_status"]["Classification"] == "FAIL"
     assert matrix_map["GL Closing"]["status"] == "FAIL"
 
     # Verify immutable ledger logged CYCLE_ASSERTION_AUDIT

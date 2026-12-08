@@ -22,6 +22,7 @@ AUDIT_CYCLES: List[str] = [
     "Inventory",
     "Fixed Assets",
     "Payroll & OpEx",
+    "Equity & Financing",
     "GL Closing",
 ]
 
@@ -123,6 +124,8 @@ class CoACycleMapper:
             return "Purchases & AP"
         if code.startswith(("61", "62", "63", "64", "65", "66", "67")):
             return "Payroll & OpEx"
+        if code.startswith(("25", "26", "30", "31", "32", "33", "34", "35")):
+            return "Equity & Financing"
         return "GL Closing"
 
 
@@ -405,7 +408,25 @@ class CashBankWindowDressingTest:
             if amt < ctt:
                 continue
 
-            if r.entry_type in {"MANUAL", "CASH_ADJ"} and amt >= pm:
+            if r.amount < 0 and amt >= pm:
+                findings.append(
+                    CycleFinding(
+                        rule_id="CASH-OVERDRAFT-CLASS",
+                        audit_cycle="Cash & Bank",
+                        assertions=["Classification", "Completeness"],
+                        severity="HIGH",
+                        doc_number=r.doc_number,
+                        amount=amt,
+                        material=True,
+                        compliance_ref="IAS 1 / IAS 7 (Bank Overdraft Classification)",
+                        summary=(
+                            f"Negative cash/bank balance (€{r.amount:,.2f}) on {r.account_code} {r.account_name} "
+                            f"— reclassify bank overdraft to Current Liabilities unless right of offset exists."
+                        ),
+                        details={"amount": r.amount, "account_code": r.account_code, "counterparty": r.counterparty},
+                    )
+                )
+            elif r.entry_type in {"MANUAL", "CASH_ADJ"} and amt >= pm:
                 findings.append(
                     CycleFinding(
                         rule_id="CASH-MANUAL-ADJ",
@@ -582,6 +603,93 @@ class PayrollGhostAndDuplicateBankTest:
         return findings
 
 
+class EquityAndFinancingTest:
+    """Equity & Financing: IAS 1 Current/Non-Current Loan Reclassification, IAS 24 Related-Party Loans & Direct Equity Movements."""
+
+    RELATED_PARTY_KEYWORDS = ("related party", "shareholder", "director", "affiliate", "parent company", "intercompany loan")
+
+    def evaluate(
+        self,
+        rows: Sequence[CycleTransaction],
+        *,
+        fye: date,
+        pm: float,
+        ctt: float,
+    ) -> List[CycleFinding]:
+        findings: List[CycleFinding] = []
+        for r in rows:
+            if r.audit_cycle != "Equity & Financing":
+                continue
+            amt = abs(r.amount)
+            if amt < ctt:
+                continue
+            ddate = _parse_date(r.due_date)
+            desc = f"{r.account_name} {r.description} {r.counterparty}".lower()
+
+            # 1. IAS 1.69: Long-term loan maturing within 12 months of FYE must be reclassified to Current Liabilities
+            if r.account_code.startswith(("25", "26")) and ddate and amt >= pm:
+                days_to_maturity = (ddate - fye).days
+                if 0 <= days_to_maturity <= 365:
+                    findings.append(
+                        CycleFinding(
+                            rule_id="LOAN-CURRENT-RECLASS",
+                            audit_cycle="Equity & Financing",
+                            assertions=["Classification", "Completeness"],
+                            severity="HIGH",
+                            doc_number=r.doc_number,
+                            amount=amt,
+                            material=True,
+                            compliance_ref="IAS 1.69 (Current vs Non-Current Debt Classification)",
+                            summary=(
+                                f"Long-term loan €{amt:,.2f} ({r.counterparty}) matures on {ddate} "
+                                f"({days_to_maturity} days after FYE {fye}) — reclassify to Current Liabilities."
+                            ),
+                            details={"due_date": str(ddate), "days_to_maturity": days_to_maturity, "counterparty": r.counterparty},
+                        )
+                    )
+
+            # 2. IAS 24: Material Related-Party / Shareholder Loan Disclosure & Arm's-Length Check
+            if any(k in desc for k in self.RELATED_PARTY_KEYWORDS) and amt >= pm:
+                findings.append(
+                    CycleFinding(
+                        rule_id="LOAN-RELATED-PARTY",
+                        audit_cycle="Equity & Financing",
+                        assertions=["Classification", "Existence/Occurrence"],
+                        severity="CRITICAL",
+                        doc_number=r.doc_number,
+                        amount=amt,
+                        material=True,
+                        compliance_ref="IAS 24 (Related Party Disclosures & Financing)",
+                        summary=(
+                            f"Material related-party financing €{amt:,.2f} ({r.counterparty}: '{r.description}') "
+                            f"— verify board authorization, arm's-length interest, and IAS 24 footnote disclosure."
+                        ),
+                        details={"counterparty": r.counterparty, "description": r.description},
+                    )
+                )
+
+            # 3. IAS 1.106: Direct-to-Equity manual adjustment / dividend without board resolution reference
+            if r.account_code.startswith(("30", "31", "32", "33", "34", "35")) and r.entry_type == "MANUAL" and amt >= pm and not r.po_ref:
+                findings.append(
+                    CycleFinding(
+                        rule_id="EQ-UNAPPROVED-MOVEMENT",
+                        audit_cycle="Equity & Financing",
+                        assertions=["Existence/Occurrence", "Classification"],
+                        severity="HIGH",
+                        doc_number=r.doc_number,
+                        amount=amt,
+                        material=True,
+                        compliance_ref="IAS 1.106 (Statement of Changes in Equity)",
+                        summary=(
+                            f"Material manual equity/retained-earnings movement €{amt:,.2f} on {r.account_code} "
+                            f"without board resolution reference — verify it does not bypass P&L."
+                        ),
+                        details={"account_code": r.account_code, "description": r.description},
+                    )
+                )
+        return findings
+
+
 class GlClosingTopSideEntryTest:
     """GL Closing: Post-Close Top-Side Manual Journal Entries & Suspense Accounts (ISA 240)."""
 
@@ -638,6 +746,7 @@ class CycleAssertionAuditEngine:
                 InventoryNrvAndIntegrityTest(),
                 FixedAssetsCapExClassificationTest(),
                 PayrollGhostAndDuplicateBankTest(),
+                EquityAndFinancingTest(),
                 GlClosingTopSideEntryTest(),
             ]
         )

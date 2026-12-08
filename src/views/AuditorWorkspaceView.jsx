@@ -202,7 +202,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
         <div className="card" style={{ padding: "18px" }}>
           <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>1. Audit Cycles &amp; Assertions (ISA 330 / IFRS)</h3>
           <p style={{ margin: "0 0 10px", fontSize: "0.85rem", opacity: 0.75 }}>
-            Runs substantive tests across 7 cycles (Cut-off, AR Aging, 3-Way Match, SURL, IAS 2 NRV, IAS 16 CapEx, Ghost Payroll IBAN, Top-Side Closing) using PM €{activePM.toLocaleString()}.
+            Runs substantive tests across 8 cycles (Cut-off, AR Aging, 3-Way Match, SURL, Cash Overdraft/Kiting, IAS 2 NRV, IAS 16 CapEx, Payroll IBAN, Loans/Equity &amp; GL Closing) using PM €{activePM.toLocaleString()}.
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
             <label style={{ fontSize: "0.82rem" }}>
@@ -233,7 +233,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               runCycleAudit(SAMPLE_CYCLE_TRANSACTIONS_CSV);
             }}
           >
-            {loading ? "Testing..." : "Run Sample 7-Cycle Audit"}
+            {loading ? "Testing..." : "Run Sample 8-Cycle Audit"}
           </button>
         </div>
 
@@ -383,7 +383,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               {/* 7x6 Audit Assertions Coverage Matrix */}
               <div style={{ overflowX: "auto" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                  <h4 style={{ margin: 0 }}>7&times;6 Audit Cycles &amp; Assertions Coverage Matrix (click a row to filter)</h4>
+                  <h4 style={{ margin: 0 }}>8&times;6 Audit Cycles &amp; Assertions Coverage Matrix (click a row to filter)</h4>
                   {selectedCycle !== "ALL" && (
                     <button className="btn btn-secondary" style={{ padding: "4px 10px", fontSize: "0.78rem" }} onClick={() => setSelectedCycle("ALL")}>
                       Show All Cycles
@@ -429,7 +429,7 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
               {/* Substantive Findings List */}
               <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
                 <h4 style={{ margin: 0 }}>
-                  Substantive Test Exceptions {selectedCycle !== "ALL" ? `— ${selectedCycle}` : "(All 7 Cycles)"}
+                  Substantive Test Exceptions {selectedCycle !== "ALL" ? `— ${selectedCycle}` : "(All 8 Cycles)"}
                 </h4>
                 {cycleReport.findings
                   .filter((f) => selectedCycle === "ALL" || f.audit_cycle === selectedCycle)

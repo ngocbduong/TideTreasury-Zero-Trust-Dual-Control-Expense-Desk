@@ -54,13 +54,17 @@ AP-3002,2027-01-06,2000,Accounts Payable,Purchases & AP,38000,AUTO,EuroLegal Adv
 AP-3003,2026-11-25,2000,Accounts Payable,Purchases & AP,18500,AUTO,Rapid Consulting,Unmatched advisory invoice,,,PO-901,,18500,,,,,
 CSH-4001,2026-12-30,1000,Cash and Bank,Cash & Bank,120000,AUTO,Treasury Interbank,Year-end interbank transfer,,,,,,,,,,,
 CSH-4002,2026-12-31,1000,Cash and Bank,Cash & Bank,35000,CASH_ADJ,Bank Reconciliation,Unreferenced manual cash adjustment,,,,,,,,,,,
+CSH-4003,2026-12-31,1010,Operating Bank Account,Cash & Bank,-45000,AUTO,Nordic Commercial Bank,Year-end bank overdraft balance,,,,,,,,,,,
 INV-5001,2026-12-31,1400,Merchandise Inventory,Inventory,80000,AUTO,Warehouse EU-1,Legacy hardware stock,,,,,,,,160,110,500
 INV-5002,2026-12-28,1400,Merchandise Inventory,Inventory,12000,AUTO,Warehouse EU-2,Negative stock balance,,,,,,,,40,45,-300
 FA-6001,2026-10-12,1600,Property Plant & Equipment,Fixed Assets,24500,MANUAL,Facility Services,Routine HVAC repair and maintenance,,,,,,,,,,,
 FA-6002,2026-09-01,1600,Property Plant & Equipment,Fixed Assets,85000,AUTO,Industrial Machinery,New CNC manufacturing press,,,,,,,,,,,
 PAY-7001,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,6200,PAYROLL,Liam Connor,December salary,,,,,,,EU89370400440532013000,,,
 PAY-7002,2026-12-25,6100,Payroll & Admin OpEx,Payroll & OpEx,5900,PAYROLL,Ghost Contractor,December salary,,,,,,,EU89370400440532013000,,,
-GL-8001,2027-01-04,3000,Suspense & Closing,GL Closing,110000,CLOSING,CFO Office,Top-side consolidation override adjustment,,,,,,,,,,,`;
+FIN-7501,2026-12-31,2500,Long-Term Bank Loan,Equity & Financing,200000,AUTO,EuroCredit Bank,Term loan tranche maturing in Q2,2027-06-30,,,,,,,,,
+FIN-7502,2026-11-15,2550,Shareholder Loan,Equity & Financing,150000,MANUAL,Majority Shareholder Holdings,Unsecured related party shareholder loan,2028-11-15,,,,,,,,,
+EQ-7601,2026-12-20,3000,Retained Earnings,Equity & Financing,90000,MANUAL,Treasury Office,Direct prior-period equity adjustment without resolution,,,,,,,,,,,
+GL-8001,2027-01-04,3900,Suspense & Closing,GL Closing,110000,CLOSING,CFO Office,Top-side consolidation override adjustment,,,,,,,,,,,`;
 
 export function useAuditScanner(actorId) {
   const [loading, setLoading] = useState(false);

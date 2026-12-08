@@ -6,6 +6,42 @@
 
 ---
 
+## End-to-End IFRS / ISA Audit Workflow (100% Local & Zero-LLM)
+
+```mermaid
+flowchart LR
+    S0["Step 0: Planning & Scoping<br/>(ISA 315 / 320 / 520)<br/>TB Integrity + OM/PM/CTT<br/>Flux + DSO/DIO/DPO"]
+    S1["Step 1: Full-IFRS 12 Cycles<br/>(ISA 330 / IFRS)<br/>BS + P&L + Cash Flow<br/>12x6 Assertions Matrix"]
+    S2["Step 2: GL Risk Triage<br/>(ISA 240 / SAP GRC)<br/>HBOS + FTD Benford 10-99<br/>Graph + 0-100 Score"]
+    S3["Step 3: ISA 530 Sampling<br/>& Large GL Streaming<br/>.csv / .xlsx up to 50MB<br/>MUS + Stratification"]
+    S4["Step 4: Local OCR Vouching<br/>(ISA 500 — Zero-LLM)<br/>Visual Bounding-Box Snips<br/>Batch MUS Matching"]
+    EV["Immutable Evidence Pack<br/>(SOX 404 / EU DORA)<br/>SHA-256 Hash-Chained DB<br/>JSON / CSV Workpapers"]
+
+    S0 -->|"Inherits PM/CTT<br/>& High-Risk Scope"| S1
+    S0 -->|"Inherits PM/CTT"| S2
+    S1 --> S3
+    S2 --> S3
+    S3 -->|"Selected MUS Docs"| S4
+    S4 --> EV
+    S1 --> EV
+    S2 --> EV
+```
+
+---
+
+## Auditor Workspace Showcase
+
+### 1. Step 0 — Audit Planning, Materiality (OM/PM/CTT) & Scoping (ISA 315 / 320 / 520)
+![Audit Planning & Preliminary Analytical Review](./docs/screenshots/01_planning_scoping.png)
+
+### 2. Step 1 — Full-IFRS 12-Cycle & 12×6 Assertions Coverage Matrix (BS + P&L + Cash Flow)
+![Full-IFRS 12x6 Assertions Matrix](./docs/screenshots/02_full_ifrs_12x6_matrix.png)
+
+### 3. Step 4 — Local Zero-LLM Visual OCR Snipping & Batch MUS Vouching (ISA 500)
+![Visual OCR Snipping & Batch MUS Vouching](./docs/screenshots/03_visual_ocr_snipping.png)
+
+---
+
 ## System Architecture (Hexagonal / Ports & Adapters)
 
 > **Full C4 Diagrams (Context, Container, Hexagonal Components), Sequence Diagrams & End-to-End IFRS/ISA Audit Workflow:** see [ARCHITECTURE.md](./ARCHITECTURE.md).

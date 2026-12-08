@@ -8,6 +8,8 @@
 
 ## System Architecture (Hexagonal / Ports & Adapters)
 
+> **Full C4 Diagrams (Context, Container, Hexagonal Components), Sequence Diagrams & End-to-End IFRS/ISA Audit Workflow:** see [ARCHITECTURE.md](./ARCHITECTURE.md).
+
 ```text
 [React + Vite UI] ──(Bearer / OIDC)──▶ [FastAPI Control & GRC Backend] ──▶ [TideCloak Enclave]
   │  (Expense Desk +                     ├── domain/      (Pure Python: State Machine, SHA-256 Chain,

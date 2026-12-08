@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import replace
-from typing import Callable
+from typing import Callable, Optional, Sequence
 
 from app.domain.cycle_assertions import (
     CycleAssertionAuditEngine,
@@ -34,6 +34,7 @@ class CycleAuditService:
         performance_materiality: float = 10_000.0,
         clearly_trivial: float = 500.0,
         fiscal_year_end: str = "2026-12-31",
+        selected_cycles: Optional[Sequence[str]] = None,
     ) -> CycleAuditReport:
         digest = hashlib.sha256(csv_text.encode("utf-8")).hexdigest()
         rows = parse_cycle_transactions_csv(csv_text)
@@ -42,6 +43,7 @@ class CycleAuditService:
             performance_materiality=performance_materiality,
             clearly_trivial=clearly_trivial,
             fiscal_year_end=fiscal_year_end,
+            selected_cycles=selected_cycles,
         )
         report = replace(report, input_sha256=digest)
 

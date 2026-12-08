@@ -59,7 +59,7 @@ export const treasuryApi = {
         pct_threshold: Number(pctThreshold) || 15.0,
       },
     }),
-  runCycleAudit: (csvContent, performanceMateriality, clearlyTrivial, fiscalYearEnd, actorId) =>
+  runCycleAudit: (csvContent, performanceMateriality, clearlyTrivial, fiscalYearEnd, selectedCycles, actorId) =>
     apiRequest("/api/audit/cycles/analyze", {
       method: "POST",
       actorId,
@@ -68,6 +68,7 @@ export const treasuryApi = {
         performance_materiality: Number(performanceMateriality) || 10000.0,
         clearly_trivial: Number(clearlyTrivial) || 500.0,
         fiscal_year_end: fiscalYearEnd || "2026-12-31",
+        selected_cycles: selectedCycles && selectedCycles.length > 0 ? selectedCycles : null,
       },
     }),
   verifyLedger: (actorId) => apiRequest("/api/audit/verify", { actorId }),

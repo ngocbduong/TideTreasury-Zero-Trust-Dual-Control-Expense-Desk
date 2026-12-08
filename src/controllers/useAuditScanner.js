@@ -78,11 +78,37 @@ CF-8802,2026-12-31,9002,Operating Cash Flow Line,"P&L, Cash Flow & GL Closing",-
 CF-8803,2026-12-31,9003,Investing Cash Flow Line,"P&L, Cash Flow & GL Closing",40000,CF_LINE,Cash Flow Statement,Non-cash debt-to-equity conversion included in CFI,,,,,,,,,,,EUR,,,,CFI,,
 GL-8001,2027-01-04,3900,Suspense & Closing,"P&L, Cash Flow & GL Closing",110000,CLOSING,CFO Office,Top-side consolidation override adjustment,,,,,,,,,,,EUR,,,,,,`;
 
+export const ALL_IFRS_CYCLES = [
+  "Revenue & AR",
+  "Purchases & AP",
+  "Cash & Bank",
+  "Inventory & COGS",
+  "Fixed & Intangible Assets",
+  "Leases (IFRS 16)",
+  "Payroll & Employee Benefits",
+  "Provisions & Contingencies",
+  "Income Taxes (IAS 12)",
+  "Equity, Loans & Finance Costs",
+  "FX & Revaluation (IAS 21)",
+  "P&L, Cash Flow & GL Closing",
+];
+
+const PLANNING_TO_IFRS_CYCLE = {
+  "Revenue & AR": "Revenue & AR",
+  "Purchases & AP": "Purchases & AP",
+  "Cash & Bank": "Cash & Bank",
+  Inventory: "Inventory & COGS",
+  "Fixed Assets": "Fixed & Intangible Assets",
+  "Payroll & OpEx": "Payroll & Employee Benefits",
+  "Equity & Financing": "Equity, Loans & Finance Costs",
+};
+
 export function useAuditScanner(actorId) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [planningReport, setPlanningReport] = useState(null);
   const [cycleReport, setCycleReport] = useState(null);
+  const [selectedCycles, setSelectedCycles] = useState(ALL_IFRS_CYCLES);
   const [benchmark, setBenchmark] = useState("revenue");
   const [pctThreshold, setPctThreshold] = useState(15);
   const [fiscalYearEnd, setFiscalYearEnd] = useState("2026-12-31");
@@ -94,6 +120,21 @@ export function useAuditScanner(actorId) {
 
   const activePM = planningReport?.materiality?.performance_materiality ?? 10000;
   const activeCTT = planningReport?.materiality?.clearly_trivial ?? 500;
+
+  const toggleCycle = useCallback((cycle) => {
+    setSelectedCycles((prev) => (prev.includes(cycle) ? prev.filter((c) => c !== cycle) : [...prev, cycle]));
+  }, []);
+
+  const selectAllCycles = useCallback(() => setSelectedCycles(ALL_IFRS_CYCLES), []);
+  const clearCycles = useCallback(() => setSelectedCycles([]), []);
+  const syncHighRiskFromPlanning = useCallback(() => {
+    if (!planningReport?.scoping) return;
+    const mapped = planningReport.scoping
+      .filter((s) => s.risk_level === "HIGH")
+      .map((s) => PLANNING_TO_IFRS_CYCLE[s.audit_cycle] || s.audit_cycle)
+      .filter((c) => ALL_IFRS_CYCLES.includes(c));
+    if (mapped.length > 0) setSelectedCycles(Array.from(new Set(mapped)));
+  }, [planningReport]);
 
   const runPlanningReview = useCallback(
     async (csvText) => {
@@ -118,7 +159,14 @@ export function useAuditScanner(actorId) {
       setLoading(true);
       setError(null);
       try {
-        const res = await treasuryApi.runCycleAudit(csvText, activePM, activeCTT, fiscalYearEnd, actorId);
+        const res = await treasuryApi.runCycleAudit(
+          csvText,
+          activePM,
+          activeCTT,
+          fiscalYearEnd,
+          selectedCycles,
+          actorId
+        );
         const integrity = await treasuryApi.verifyLedger(actorId);
         setCycleReport(res);
         setLedgerIntegrity(integrity);
@@ -128,7 +176,7 @@ export function useAuditScanner(actorId) {
         setLoading(false);
       }
     },
-    [actorId, activePM, activeCTT, fiscalYearEnd]
+    [actorId, activePM, activeCTT, fiscalYearEnd, selectedCycles]
   );
 
   const runSodScan = useCallback(
@@ -203,6 +251,11 @@ export function useAuditScanner(actorId) {
     error,
     planningReport,
     cycleReport,
+    selectedCycles,
+    toggleCycle,
+    selectAllCycles,
+    clearCycles,
+    syncHighRiskFromPlanning,
     benchmark,
     setBenchmark,
     pctThreshold,

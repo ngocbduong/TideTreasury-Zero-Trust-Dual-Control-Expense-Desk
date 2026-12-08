@@ -107,3 +107,24 @@ def test_cycle_engine_filters_trivial_items_below_ctt(tmp_path: Path):
     matrix_map = {m["audit_cycle"]: m for m in data["matrix"]}
     assert matrix_map["Fixed & Intangible Assets"]["status"] == "PASS"
     assert matrix_map["Revenue & AR"]["status"] == "PASS"
+
+
+def test_cycle_engine_respects_selected_cycles_scope(tmp_path: Path):
+    client = _client(tmp_path)
+    chosen = ["Revenue & AR", "FX & Revaluation (IAS 21)"]
+    resp = client.post(
+        "/api/audit/cycles/analyze",
+        headers={"Authorization": "Bearer token-auditor"},
+        json={
+            "csv_content": SAMPLE_CSV,
+            "performance_materiality": 10000.0,
+            "clearly_trivial": 500.0,
+            "fiscal_year_end": "2026-12-31",
+            "selected_cycles": chosen,
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert [m["audit_cycle"] for m in data["matrix"]] == chosen
+    assert all(f["audit_cycle"] in chosen for f in data["findings"])
+    assert len(data["findings"]) >= 4

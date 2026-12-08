@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from dataclasses import asdict
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -142,6 +142,7 @@ class CycleAuditRequest(BaseModel):
     performance_materiality: float = Field(default=10_000.0, gt=0)
     clearly_trivial: float = Field(default=500.0, ge=0)
     fiscal_year_end: str = Field(default="2026-12-31", pattern=r"^\d{4}-\d{2}-\d{2}$")
+    selected_cycles: Optional[List[str]] = Field(default=None)
 
 
 class AppContainer:
@@ -330,6 +331,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
                 performance_materiality=body.performance_materiality,
                 clearly_trivial=body.clearly_trivial,
                 fiscal_year_end=body.fiscal_year_end,
+                selected_cycles=body.selected_cycles,
             )
         )
 

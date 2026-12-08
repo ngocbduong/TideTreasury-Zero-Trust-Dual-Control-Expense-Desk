@@ -1112,10 +1112,14 @@ class CycleAssertionAuditEngine:
         performance_materiality: float = 10_000.0,
         clearly_trivial: float = 500.0,
         fiscal_year_end: str = "2026-12-31",
+        selected_cycles: Optional[Sequence[str]] = None,
     ) -> CycleAuditReport:
         fye = _parse_date(fiscal_year_end) or date(2026, 12, 31)
         pm = max(float(performance_materiality), 1.0)
         ctt = max(float(clearly_trivial), 0.0)
+
+        active_cycles = [c for c in AUDIT_CYCLES if c in set(selected_cycles)] if selected_cycles else list(AUDIT_CYCLES)
+        active_set = set(active_cycles)
 
         raw_findings: List[CycleFinding] = []
         for test in self._tests:
@@ -1124,6 +1128,8 @@ class CycleAssertionAuditEngine:
         findings: List[CycleFinding] = []
         trivial_filtered = 0
         for f in raw_findings:
+            if f.audit_cycle not in active_set:
+                continue
             if f.amount < ctt and f.severity != "CRITICAL":
                 trivial_filtered += 1
             else:
@@ -1133,7 +1139,7 @@ class CycleAssertionAuditEngine:
         findings.sort(key=lambda x: (sev_rank.get(x.severity, 9), -x.amount))
 
         matrix: List[CycleMatrixRow] = []
-        for cyc in AUDIT_CYCLES:
+        for cyc in active_cycles:
             cyc_rows = [r for r in rows if r.audit_cycle == cyc]
             cyc_findings = [f for f in findings if f.audit_cycle == cyc]
             mat_findings = [f for f in cyc_findings if f.material]

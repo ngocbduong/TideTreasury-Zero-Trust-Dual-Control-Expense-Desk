@@ -4,6 +4,7 @@
 import React, { useState } from "react";
 import {
   useAuditScanner,
+  ALL_IFRS_CYCLES,
   SAMPLE_TRIAL_BALANCE_CSV,
   SAMPLE_CYCLE_TRANSACTIONS_CSV,
   SAMPLE_SAP_SOD_CSV,
@@ -58,6 +59,11 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
     error,
     planningReport,
     cycleReport,
+    selectedCycles,
+    toggleCycle,
+    selectAllCycles,
+    clearCycles,
+    syncHighRiskFromPlanning,
     benchmark,
     setBenchmark,
     pctThreshold,
@@ -201,9 +207,47 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
 
         <div className="card" style={{ padding: "18px" }}>
           <h3 style={{ margin: "0 0 6px", fontSize: "1rem" }}>1. Full-IFRS 12-Cycle &amp; Assertions Audit (BS / P&amp;L / CF)</h3>
-          <p style={{ margin: "0 0 10px", fontSize: "0.85rem", opacity: 0.75 }}>
-            Runs 30 substantive tests across all 12 IFRS cycles (IFRS 15/9/16, IAS 2/7/12/16/19/21/23/24/36/37/38) covering Balance Sheet, P&amp;L &amp; Cash Flow using PM €{activePM.toLocaleString()}.
+          <p style={{ margin: "0 0 8px", fontSize: "0.85rem", opacity: 0.75 }}>
+            Tick the IFRS cycles you want to audit (PM €{activePM.toLocaleString()}), then drill into each cycle&apos;s submenu.
           </p>
+          <div style={{ display: "flex", gap: "6px", marginBottom: "8px", flexWrap: "wrap" }}>
+            <button type="button" className="btn btn-secondary" style={{ padding: "3px 8px", fontSize: "0.75rem" }} onClick={selectAllCycles}>
+              Select All ({ALL_IFRS_CYCLES.length})
+            </button>
+            <button type="button" className="btn btn-secondary" style={{ padding: "3px 8px", fontSize: "0.75rem" }} onClick={clearCycles}>
+              Clear
+            </button>
+            {planningReport && (
+              <button type="button" className="btn btn-secondary" style={{ padding: "3px 8px", fontSize: "0.75rem" }} onClick={syncHighRiskFromPlanning}>
+                Tick High-Risk from Step 0
+              </button>
+            )}
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fill, minmax(170px, 1fr))",
+              gap: "4px 8px",
+              maxHeight: "130px",
+              overflowY: "auto",
+              padding: "8px",
+              marginBottom: "10px",
+              borderRadius: "6px",
+              border: "1px solid var(--border-color)",
+              fontSize: "0.78rem",
+            }}
+          >
+            {ALL_IFRS_CYCLES.map((cyc) => (
+              <label key={cyc} style={{ display: "flex", alignItems: "center", gap: "6px", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={selectedCycles.includes(cyc)}
+                  onChange={() => toggleCycle(cyc)}
+                />
+                <span>{cyc}</span>
+              </label>
+            ))}
+          </div>
           <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "10px", flexWrap: "wrap" }}>
             <label style={{ fontSize: "0.82rem" }}>
               FYE:{" "}
@@ -226,14 +270,14 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
           </div>
           <button
             className="btn btn-primary"
-            disabled={loading}
+            disabled={loading || selectedCycles.length === 0}
             onClick={() => {
               setSelectedCycle("ALL");
               setSubTab("cycles");
               runCycleAudit(SAMPLE_CYCLE_TRANSACTIONS_CSV);
             }}
           >
-            {loading ? "Testing..." : "Run Full-IFRS 12-Cycle Audit"}
+            {loading ? "Testing..." : `Run Audit on ${selectedCycles.length} Selected Cycle(s)`}
           </button>
         </div>
 
@@ -378,6 +422,27 @@ export function AuditorWorkspaceView({ currentActorId, engineerMode }) {
                     {cycleReport.trivial_filtered_count}
                   </div>
                 </div>
+              </div>
+
+              {/* Cycle Submenu Navigation Bar */}
+              <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", paddingBottom: "8px", borderBottom: "1px solid var(--border-color)" }}>
+                <button
+                  className={`tab-btn ${selectedCycle === "ALL" ? "active" : ""}`}
+                  style={{ fontSize: "0.8rem", padding: "5px 10px" }}
+                  onClick={() => setSelectedCycle("ALL")}
+                >
+                  Overview Matrix ({cycleReport.matrix.length} cycles)
+                </button>
+                {cycleReport.matrix.map((m) => (
+                  <button
+                    key={m.audit_cycle}
+                    className={`tab-btn ${selectedCycle === m.audit_cycle ? "active" : ""}`}
+                    style={{ fontSize: "0.8rem", padding: "5px 10px" }}
+                    onClick={() => setSelectedCycle(m.audit_cycle)}
+                  >
+                    {m.audit_cycle} ({m.findings_count})
+                  </button>
+                ))}
               </div>
 
               {/* 7x6 Audit Assertions Coverage Matrix */}

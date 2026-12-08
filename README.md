@@ -34,6 +34,7 @@
 | :--- | :--- | :--- |
 | **SOX 404 / ITGC** | User Access Management & Four-Eyes Principle (Segregation of Duties) | `SegregationOfDutiesPolicy` blocks self-approval & IT SuperAdmin signing; server-side identity enforcement |
 | **SOX 404 / Immutable Trail** | Immutability & traceability of financial audit records | Chained `SHA-256` `audit_ledger` + DB triggers forbidding `UPDATE`/`DELETE` + `GET /api/audit/verify` |
+| **IFRS (Financial Reporting Controls)** | Cut-off, completeness & accuracy of financial statement assertions | `SequenceGapAndDuplicateRule` (Completeness/Existence), `MonetaryUnitSampler` (ISA 530), and immutable approval evidence for material disbursements |
 | **ISO/IEC 27001 (A.5 / A.8)** | Access Control, Privileged Access & Tamper-Evident Logging | Role-gated committee authority, blocked attempt logging, security HTTP headers (`no-store`, `DENY`) |
 | **EU DORA (Art. 6 / ICT Risk)** | Operational Resilience & Fraud/Social-Engineering Safeguards | `StageGatePolicy` (VIP requires CCO/Auditor), `FraudScreeningEngine` (Split-Tx, Dup Invoice, Off-Hours), Fail-Closed Circuit Breaker |
 | **Big 4 Audit Readiness** | Independent External Audit Evidence | One-click `GET /api/audit/export?fmt=json|csv` with cryptographic root hash & chain verification status |

@@ -1,189 +1,172 @@
-// React Custom Controller Hook connecting Model & View
+// Expense desk state. The backend owns every rule and record; this hook only loads, submits and refreshes.
 
-import { useReducer, useState } from "react";
-import seedData from "../models/seed.json";
-import { ExpenseController } from "./ExpenseController.js";
-import { ExploitController } from "./ExploitController.js";
+import { useCallback, useEffect, useRef, useState } from "react";
+import actors from "../models/actors.json";
+import demoExpenses from "../models/demoExpenses.json";
+import { treasuryApi } from "../services/treasuryApi.js";
+import { runExploitScenario } from "./exploitScenarios.js";
 
-function deskReducer(state, action) {
-  switch (action.type) {
-    case "ADD_EXPENSE": {
-      return {
-        ...state,
-        expenses: [action.payload, ...state.expenses],
-        auditLogs: [action.audit, ...state.auditLogs],
-      };
-    }
-    case "ADD_SIGNATURE": {
-      const updatedExpenses = state.expenses.map((exp) => {
-        if (exp.id !== action.expenseId) return exp;
-        const newSignatures = [...exp.signatures, action.signature];
-        return {
-          ...exp,
-          signatures: newSignatures,
-          status: action.isQuorum ? "DISBURSED" : "PENDING_QUORUM",
-          disbursementToken: action.disbursementToken || exp.disbursementToken,
-        };
-      });
-      return {
-        ...state,
-        expenses: updatedExpenses,
-        auditLogs: [action.audit, ...state.auditLogs],
-      };
-    }
-    case "LOG_AUDIT": {
-      return {
-        ...state,
-        auditLogs: [action.audit, ...state.auditLogs],
-      };
-    }
-    default:
-      return state;
-  }
+const ALL_ACTORS = [...actors.committee, ...actors.operators, actors.rogueActor];
+const OPEN_STATUSES = new Set(["PENDING_REVIEW", "FLAGGED_FOR_COMPLIANCE", "APPROVED_QUORUM"]);
+
+function toRequest({ payee, iban, amount, category, priority, invoiceRef, purpose }) {
+  return {
+    payee,
+    iban_or_account: iban,
+    amount,
+    currency: "USD",
+    category,
+    priority,
+    invoice_ref: invoiceRef,
+    purpose,
+  };
+}
+
+function summarize(expenses) {
+  const totalUsd = (items) => items.reduce((sum, e) => sum + (e.approval.amount_usd ?? 0), 0);
+  const disbursed = expenses.filter((e) => e.status === "DISBURSED");
+  const pending = expenses.filter((e) => OPEN_STATUSES.has(e.status));
+  return {
+    totalDisbursed: totalUsd(disbursed),
+    disbursedCount: disbursed.length,
+    pendingVolume: totalUsd(pending),
+    pendingCount: pending.length,
+    totalClaimsCount: expenses.length,
+  };
 }
 
 export function useExpenseDesk() {
-  const [state, dispatch] = useReducer(deskReducer, {
-    committee: seedData.committee,
-    operators: seedData.operators,
-    rogueActor: seedData.rogueActor,
-    policy: seedData.policy,
-    expenses: seedData.expenses,
-    auditLogs: seedData.auditLogs,
-  });
-
-  const allActors = [
-    ...state.committee,
-    ...state.operators,
-    state.rogueActor,
-  ];
-
-  const [currentActorId, setCurrentActorId] = useState(state.committee[0].id);
-  const [activeTab, setActiveTab] = useState("desk");
+  const [currentActorId, setCurrentActorId] = useState(actors.committee[0].id);
+  const [activePage, setActivePage] = useState("workflow");
+  const [expenses, setExpenses] = useState([]);
+  const [ledger, setLedger] = useState(null);
+  const [integrity, setIntegrity] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [loadError, setLoadError] = useState(null);
   const [notification, setNotification] = useState(null);
   const [exploitResults, setExploitResults] = useState({});
 
-  const currentActor = allActors.find((a) => a.id === currentActorId) || allActors[0];
-  const isApprover = state.committee.some((c) => c.id === currentActor.id);
+  const currentActor = ALL_ACTORS.find((a) => a.id === currentActorId);
+  const isCommittee = actors.committee.some((c) => c.id === currentActorId);
 
+  const requestSeq = useRef(0);
+  const refresh = useCallback(async () => {
+    const seq = ++requestSeq.current;
+    setLoading(true);
+    try {
+      const [nextHealth, nextExpenses, nextLedger, nextIntegrity] = await Promise.all([
+        treasuryApi.health(),
+        treasuryApi.listExpenses(currentActorId),
+        isCommittee ? treasuryApi.listLedger(currentActorId) : null,
+        isCommittee ? treasuryApi.verifyLedger(currentActorId) : null,
+      ]);
+      if (seq !== requestSeq.current) return; // a newer refresh (e.g. another identity) took over
+      setHealth(nextHealth);
+      setExpenses(nextExpenses);
+      setLedger(nextLedger);
+      setIntegrity(nextIntegrity);
+      setLoadError(null);
+    } catch (err) {
+      if (seq !== requestSeq.current) return;
+      setHealth(null);
+      setLoadError(err.message);
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
+    }
+  }, [currentActorId, isCommittee]);
+
+  // Other pages also write to the ledger, so reload when switching back
+  useEffect(() => {
+    refresh();
+  }, [refresh, activePage]);
+
+  const notifyTimer = useRef(null);
   function notify(type, message) {
+    clearTimeout(notifyTimer.current);
     setNotification({ type, message });
-    setTimeout(() => setNotification(null), 6000);
+    notifyTimer.current = setTimeout(() => setNotification(null), 6000);
   }
 
-  async function handleCreateExpense(formData) {
-    const res = await ExpenseController.submitExpense({
-      ...formData,
-      currentActor,
-      auditLogs: state.auditLogs,
-      dispatch,
-    });
-    if (res.success) {
-      notify("success", `Expense ${res.expenseId} submitted for Quorum authorization.`);
-      setActiveTab("desk");
+  async function perform(action) {
+    setBusy(true);
+    try {
+      await action();
+    } catch (err) {
+      notify("error", err.message);
+    } finally {
+      await refresh();
+      setBusy(false);
     }
   }
 
-  async function handleSignExpense(expense) {
-    const res = await ExpenseController.signExpense({
-      expense,
-      currentActor,
-      committee: state.committee,
-      policy: state.policy,
-      auditLogs: state.auditLogs,
-      dispatch,
+  // Retrying the same form reuses its key, so a lost response cannot create a second payment
+  const lastSubmission = useRef({ body: null, key: null });
+
+  const createExpense = (form) =>
+    perform(async () => {
+      const request = toRequest(form);
+      const body = JSON.stringify([currentActorId, request]);
+      if (lastSubmission.current.body !== body) {
+        lastSubmission.current = { body, key: crypto.randomUUID() };
+      }
+      const created = await treasuryApi.submitExpense(request, lastSubmission.current.key, currentActorId);
+      lastSubmission.current = { body: null, key: null };
+      notify("success", `${created.id} submitted. ${created.approval.required_quorum} signature(s) required.`);
+      setActivePage("payments_desk");
     });
 
-    if (res.success) {
+  const signExpense = (expense) =>
+    perform(async () => {
+      const updated = await treasuryApi.signExpense(expense.id, currentActorId);
       notify(
         "success",
-        res.isQuorum
-          ? `Quorum reached! Emergent Authority disbursed $${expense.amount.toLocaleString()}.`
-          : `Cryptographic signature recorded (${res.count}/${res.requiredQuorum} required).`
+        updated.status === "DISBURSED"
+          ? `${updated.id} has all its signatures and was disbursed.`
+          : `Signature recorded (${updated.signatures.length} of ${updated.approval.required_quorum}).`
       );
-    } else {
-      notify("error", res.error);
-    }
-  }
+    });
 
-  async function handleRunExploit(exploitKey) {
-    let result = null;
-    if (exploitKey === "self_escalation") {
-      result = await ExploitController.runPrivilegeEscalation({
-        rogueActor: state.rogueActor,
-        auditLogs: state.auditLogs,
-        dispatch,
-      });
-    } else if (exploitKey === "self_approval") {
-      result = await ExploitController.runSelfApproval({
-        rogueActor: state.rogueActor,
-        auditLogs: state.auditLogs,
-        dispatch,
-      });
-    } else if (exploitKey === "policy_override") {
-      result = await ExploitController.runPolicyOverride({
-        rogueActor: state.rogueActor,
-        auditLogs: state.auditLogs,
-        dispatch,
-      });
-    } else if (exploitKey === "db_forgery") {
-      result = await ExploitController.runDatabaseForgery({
-        rogueActor: state.rogueActor,
-        auditLogs: state.auditLogs,
-        dispatch,
-      });
-    } else if (exploitKey === "ai_deepfake_ceo") {
-      result = await ExploitController.runAiDeepfakeCeoFraud({
-        auditLogs: state.auditLogs,
-        dispatch,
-      });
-    }
+  const loadDemoExpenses = () =>
+    perform(async () => {
+      for (const { actorId, ...demo } of demoExpenses) {
+        await treasuryApi.submitExpense(toRequest(demo), `demo-${demo.invoiceRef}`, actorId);
+      }
+      notify("success", `${demoExpenses.length} sample requests submitted.`);
+    });
 
-    if (result) {
-      setExploitResults((prev) => ({ ...prev, [exploitKey]: result }));
-      notify("error", "Exploit attempt intercepted and blocked by TideCloak Emergent Authority.");
-    }
-  }
+  const runExploit = (key) =>
+    perform(async () => {
+      const result = await runExploitScenario(key);
+      setExploitResults((prev) => ({ ...prev, [key]: result }));
+    });
 
-  // Summary Metrics Breakdown
-  const disbursedExpenses = state.expenses.filter((e) => e.status === "DISBURSED");
-  const pendingExpenses = state.expenses.filter((e) => e.status === "PENDING_QUORUM");
+  const exportEvidence = (fmt) => treasuryApi.downloadEvidence(fmt, currentActorId).catch((err) => notify("error", err.message));
 
-  const totalDisbursed = disbursedExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const disbursedCount = disbursedExpenses.length;
-
-  const pendingVolume = pendingExpenses.reduce((sum, e) => sum + e.amount, 0);
-  const pendingCount = pendingExpenses.length;
-
-  const blockedCount = state.auditLogs.filter(
-    (a) => a.action.startsWith("ATTACK_BLOCKED") || a.action.startsWith("BLOCKED_")
-  ).length;
+  const previewQuorum = useCallback(
+    (amount, priority) => treasuryApi.previewQuorum(amount, priority, currentActorId).catch(() => null),
+    [currentActorId]
+  );
 
   return {
-    state,
-    allActors,
+    ...actors,
     currentActor,
     currentActorId,
     setCurrentActorId,
-    isApprover,
-    activeTab,
-    setActiveTab,
+    expenses,
+    ledger,
+    integrity,
+    health,
+    isCommittee,
+    loading,
+    busy,
+    loadError,
+    activePage,
+    setActivePage,
     notification,
     exploitResults,
-    metrics: {
-      totalDisbursed,
-      disbursedCount,
-      pendingVolume,
-      pendingCount,
-      totalClaimsCount: state.expenses.length,
-      blockedCount,
-      requiredQuorum: `${state.policy.standardQuorumSignatures || 2} of 4 (Std) / ${state.policy.vipQuorumSignatures || 3} of 4 (VIP)`,
-    },
-    actions: {
-      createExpense: handleCreateExpense,
-      signExpense: handleSignExpense,
-      runExploit: handleRunExploit,
-      notify,
-    },
+    metrics: summarize(expenses),
+    actions: { refresh, createExpense, signExpense, loadDemoExpenses, runExploit, exportEvidence, previewQuorum },
   };
 }

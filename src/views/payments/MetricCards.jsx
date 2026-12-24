@@ -1,5 +1,5 @@
 import React from "react";
-import { DollarSignIcon, UsersIcon, KeyIcon, BugIcon } from "../icons.jsx";
+import { DollarSignIcon, UsersIcon, KeyIcon } from "../../icons.jsx";
 
 export function MetricCards({ metrics }) {
   const {
@@ -8,8 +8,6 @@ export function MetricCards({ metrics }) {
     pendingVolume,
     pendingCount,
     totalClaimsCount,
-    blockedCount,
-    requiredQuorum,
   } = metrics;
 
   const formattedPendingVolume =
@@ -38,10 +36,10 @@ export function MetricCards({ metrics }) {
           <UsersIcon className="w-4 h-4 text-muted" />
         </div>
         <div className="metric-value" style={{ color: "var(--amber-accent)" }}>
-          {pendingCount} Claims ({formattedPendingVolume})
+          {formattedPendingVolume}
         </div>
         <div className="metric-subtext">
-          Awaiting 2nd independent committee signature
+          {pendingCount} claims awaiting signatures
         </div>
       </div>
 
@@ -50,26 +48,12 @@ export function MetricCards({ metrics }) {
           <span>Required Quorum</span>
           <KeyIcon className="w-4 h-4 text-muted" />
         </div>
-        <div className="metric-value" style={{ fontSize: "1.2rem", lineHeight: "1.4" }}>
-          {requiredQuorum}
+        <div className="metric-value">
+          2 or 3 of 4
         </div>
         <div className="metric-subtext">
-          CEO + CFO + CCO + Auditor (3 keys for VIP &gt;$1M)
+          3 keys above $100k or for VIP requests
         </div>
-      </div>
-
-      <div className="metric-card">
-        <div className="metric-header">
-          <span>Exploits Intercepted</span>
-          <BugIcon className="w-4 h-4 text-muted" />
-        </div>
-        <div
-          className="metric-value"
-          style={{ color: blockedCount > 0 ? "var(--rose-accent)" : "var(--text-primary)" }}
-        >
-          {blockedCount}
-        </div>
-        <div className="metric-subtext">Self-escalation & override attacks blocked</div>
       </div>
     </div>
   );

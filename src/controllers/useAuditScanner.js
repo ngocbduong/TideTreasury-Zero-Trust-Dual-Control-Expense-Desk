@@ -119,8 +119,13 @@ export function useAuditScanner(actorId) {
   const [samplingReport, setSamplingReport] = useState(null);
   const [vouchingReport, setVouchingReport] = useState(null);
   const [vouchPreviewUrl, setVouchPreviewUrl] = useState(null);
+  const [vouchForm, setVouchForm] = useState({
+    docNumber: "BKPF-0001",
+    amount: "50000",
+    date: "2026-12-30",
+    iban: "NL91ABNA0417164300",
+  });
   const [batchVouchingReport, setBatchVouchingReport] = useState(null);
-  const [ledgerIntegrity, setLedgerIntegrity] = useState(null);
   const [sampleSize, setSampleSize] = useState(5);
 
   const activePM = planningReport?.materiality?.performance_materiality ?? 10000;
@@ -147,9 +152,7 @@ export function useAuditScanner(actorId) {
       setError(null);
       try {
         const res = await treasuryApi.runAnalyticalReview(csvText, benchmark, pctThreshold, actorId);
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setPlanningReport(res);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
       } finally {
@@ -172,9 +175,7 @@ export function useAuditScanner(actorId) {
           selectedCycles,
           actorId
         );
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setCycleReport(res);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
       } finally {
@@ -190,9 +191,7 @@ export function useAuditScanner(actorId) {
       setError(null);
       try {
         const res = await treasuryApi.scanSapSod(csvText, actorId);
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setSodReport(res);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
       } finally {
@@ -213,11 +212,9 @@ export function useAuditScanner(actorId) {
           treasuryApi.runAuditSampling(csvText, sampleSize, actorId),
           treasuryApi.listExpectedPatterns(actorId),
         ]);
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setJetReport(jet);
         setSamplingReport(mus);
         setExpectedPatterns(pats);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Could not connect to FastAPI backend (start uvicorn on port 8000).");
       } finally {
@@ -291,8 +288,6 @@ export function useAuditScanner(actorId) {
           setSamplingReport(res.sampling_report);
           setExpectedPatterns(pats);
         }
-        const integrity = await treasuryApi.verifyLedger(actorId);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "File upload failed (ensure backend is running on port 8000).");
       } finally {
@@ -313,9 +308,7 @@ export function useAuditScanner(actorId) {
       }
       try {
         const res = await treasuryApi.vouchDocument(params, actorId);
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setVouchingReport(res);
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Document vouching failed.");
       } finally {
@@ -341,13 +334,11 @@ export function useAuditScanner(actorId) {
       setError(null);
       try {
         const res = await treasuryApi.vouchBatchDocuments(samples, files, actorId);
-        const integrity = await treasuryApi.verifyLedger(actorId);
         setBatchVouchingReport(res);
         if (res.results?.length > 0) {
           setVouchPreviewUrl(null);
           setVouchingReport(res.results[0]);
         }
-        setLedgerIntegrity(integrity);
       } catch (err) {
         setError(err.message || "Batch document vouching failed.");
       } finally {
@@ -370,17 +361,6 @@ export function useAuditScanner(actorId) {
     );
     await runBatchVouching([f1, f2]);
   }, [runBatchVouching]);
-
-  const exportWorkpaper = useCallback(
-    async (fmt) => {
-      try {
-        await treasuryApi.downloadEvidence(fmt, actorId);
-      } catch (err) {
-        setError(err.message);
-      }
-    },
-    [actorId]
-  );
 
   return {
     loading,
@@ -407,8 +387,9 @@ export function useAuditScanner(actorId) {
     vouchingReport,
     setVouchingReport,
     vouchPreviewUrl,
+    vouchForm,
+    setVouchForm,
     batchVouchingReport,
-    ledgerIntegrity,
     sampleSize,
     setSampleSize,
     runPlanningReview,
@@ -421,6 +402,5 @@ export function useAuditScanner(actorId) {
     markAsExpectedPattern,
     removeExpectedPattern,
     handleFileUpload,
-    exportWorkpaper,
   };
 }

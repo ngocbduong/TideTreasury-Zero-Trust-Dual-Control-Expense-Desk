@@ -11,51 +11,74 @@ const ACTOR_TOKENS = {
 };
 
 export function resolveBearerToken(actorId) {
-  return ACTOR_TOKENS[actorId] || "token-auditor";
+  return ACTOR_TOKENS[actorId] ?? "";
 }
 
-async function apiRequest(path, { method = "GET", actorId = "approver-auditor", body } = {}) {
-  const headers = {
-    Authorization: `Bearer ${resolveBearerToken(actorId)}`,
-  };
-  if (body !== undefined) {
-    headers["Content-Type"] = "application/json";
+export class ApiError extends Error {
+  constructor(message, status, code) {
+    super(message);
+    this.status = status;
+    this.code = code;
   }
-  const resp = await fetch(path, {
+}
+
+async function send(path, options) {
+  let resp;
+  try {
+    resp = await fetch(path, options);
+  } catch {
+    throw new ApiError("Cannot reach the backend. Start it on port 8000.", 0);
+  }
+  if (resp.ok) return resp;
+
+  const detail = (await resp.json().catch(() => null))?.detail;
+  if (typeof detail === "string") throw new ApiError(detail, resp.status);
+  if (Array.isArray(detail)) {
+    // FastAPI validation errors: [{ loc: ["body", "amount"], msg }]
+    throw new ApiError(detail.map((d) => `${d.loc?.at(-1)}: ${d.msg}`).join("; "), resp.status);
+  }
+  // The dev proxy answers 5xx without a JSON body when the backend is down
+  const fallback = resp.status >= 500 ? "Backend unavailable or failing. Check port 8000." : `HTTP ${resp.status}`;
+  throw new ApiError(detail?.message || fallback, resp.status, detail?.code);
+}
+
+async function apiRequest(path, { method = "GET", actorId = "approver-auditor", body, headers = {} } = {}) {
+  const resp = await send(path, {
     method,
-    headers,
+    headers: {
+      Authorization: `Bearer ${resolveBearerToken(actorId)}`,
+      ...(body !== undefined && { "Content-Type": "application/json" }),
+      ...headers,
+    },
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const errJson = await resp.json();
-      detail = typeof errJson.detail === "string" ? errJson.detail : errJson.detail?.message || detail;
-    } catch (_) {}
-    throw new Error(detail);
-  }
   return resp.json();
 }
 
 async function apiUpload(path, formData, actorId = "approver-auditor") {
-  const resp = await fetch(path, {
+  const resp = await send(path, {
     method: "POST",
     headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },
     body: formData,
   });
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`;
-    try {
-      const errJson = await resp.json();
-      detail = typeof errJson.detail === "string" ? errJson.detail : errJson.detail?.message || detail;
-    } catch (_) {}
-    throw new Error(detail);
-  }
   return resp.json();
 }
 
 export const treasuryApi = {
-  health: () => fetch("/api/health").then((r) => (r.ok ? r.json() : Promise.reject(new Error("Backend offline")))),
+  health: () => send("/api/health").then((resp) => resp.json()),
+  listExpenses: (actorId) => apiRequest("/api/expenses", { actorId }),
+  submitExpense: (expense, idempotencyKey, actorId) =>
+    apiRequest("/api/expenses", {
+      method: "POST",
+      actorId,
+      headers: { "Idempotency-Key": idempotencyKey },
+      body: expense,
+    }),
+  signExpense: (expenseId, actorId) =>
+    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/sign`, { method: "POST", actorId }),
+  previewQuorum: (amount, priority, actorId) =>
+    apiRequest(`/api/policy/quorum?${new URLSearchParams({ amount, priority })}`, { actorId }),
+  listLedger: (actorId) => apiRequest("/api/audit/ledger", { actorId }),
   scanSapSod: (csvContent, actorId) =>
     apiRequest("/api/scanner/sap-sod", { method: "POST", actorId, body: { csv_content: csvContent } }),
   scanJournalEntries: (csvContent, performanceMateriality, clearlyTrivial, actorId) =>
@@ -159,10 +182,9 @@ export const treasuryApi = {
     return apiUpload("/api/vouching/batch", fd, actorId);
   },
   downloadEvidence: async (fmt, actorId) => {
-    const resp = await fetch(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
+    const resp = await send(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
       headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },
     });
-    if (!resp.ok) throw new Error(`Export failed (HTTP ${resp.status})`);
     const blob = await resp.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

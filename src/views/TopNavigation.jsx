@@ -3,7 +3,6 @@ import { useTideCloak } from "@tidecloak/react";
 import { ShieldCheckIcon } from "../icons.jsx";
 
 export function TopNavigation({
-  allActors,
   committee,
   operators,
   rogueActor,
@@ -27,7 +26,7 @@ export function TopNavigation({
             <ShieldCheckIcon className="w-5 h-5 text-teal" />
             TideTreasury
           </h1>
-          <p className="brand-subtitle">Zero-Trust Dual-Control Expense Desk with Emergent Authority Quorum</p>
+          <p className="brand-subtitle">Dual-control expense desk</p>
         </div>
       </div>
 
@@ -55,7 +54,7 @@ export function TopNavigation({
                 backgroundColor: authenticated ? "var(--emerald-accent)" : "#94a3b8",
               }}
             />
-            {authenticated ? `TideCloak: ${tokenName}` : "TideCloak OIDC (Localhost:8080)"}
+            {authenticated ? `TideCloak: ${tokenName}` : "TideCloak: not signed in"}
           </span>
 
           {authenticated ? (

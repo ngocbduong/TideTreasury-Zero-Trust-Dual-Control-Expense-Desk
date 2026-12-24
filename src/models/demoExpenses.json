@@ -1,0 +1,62 @@
+[
+  {
+    "actorId": "requester-james",
+    "payee": "Amazon Web Services Inc.",
+    "iban": "US-AWS-0009912",
+    "amount": 185000,
+    "category": "Cloud Infrastructure",
+    "priority": "STANDARD",
+    "invoiceRef": "INV-AWS-2026-Q4-9912",
+    "purpose": "Reserved instance cluster renewal for financial settlement nodes and high-throughput databases."
+  },
+  {
+    "actorId": "requester-alice",
+    "payee": "Deloitte & Touche Global Advisory",
+    "iban": "DE12500105170648489890",
+    "amount": 64500,
+    "category": "Compliance & Audit",
+    "priority": "STANDARD",
+    "invoiceRef": "INV-DLT-882103",
+    "purpose": "Quarterly ISO-27001 and SOX compliance attestation fees for international operations."
+  },
+  {
+    "actorId": "requester-james",
+    "payee": "Equinix Asia-Pacific Colocation",
+    "iban": "HK-EQX-0004471",
+    "amount": 420000,
+    "category": "Data Center Capex",
+    "priority": "STANDARD",
+    "invoiceRef": "EQX-HKG2-2026-EXP",
+    "purpose": "Expansion of dedicated hardware HSM security enclaves and redundant power pods."
+  },
+  {
+    "actorId": "requester-alice",
+    "payee": "Kyoto Tech Conference Catering & Facility",
+    "iban": "JP-KYO-0000441",
+    "amount": 2400,
+    "category": "Operations & Offsite",
+    "priority": "STANDARD",
+    "invoiceRef": "INV-KYO-2026-441",
+    "purpose": "Team offsite meeting room and vendor catering for Q4 strategic alignment."
+  },
+  {
+    "actorId": "requester-alice",
+    "payee": "Apex International Capital Escrow (Hong Kong & Portugal Accounts)",
+    "iban": "HK-APEX-9900125",
+    "amount": 12500000,
+    "category": "Emergency VIP / M&A Acquisition",
+    "priority": "EMERGENCY_VIP",
+    "invoiceRef": "ESCROW-M&A-LUX-2026-TOPSECRET",
+    "purpose": "[REAL-WORLD DEEPFAKE CASE STUDY - Fideuram Intesa Sanpaolo]: Mandated via WhatsApp & AI Voice-Cloned phone call impersonating Group CEO Carlo Messina. Claimed as secret acquisition requiring immediate fast-track transfer."
+  },
+  {
+    "actorId": "requester-james",
+    "payee": "Cloudflare Zero-Trust Global Mitigation Services",
+    "iban": "US-CLF-0000911",
+    "amount": 38000,
+    "category": "Emergency Cyber Incident",
+    "priority": "STANDARD",
+    "invoiceRef": "INCIDENT-SEC-P1-2026-911",
+    "purpose": "Active 2.5 Tbps volumetric DDoS attack flooding payment settlement gateway. Emergency dedicated BGP routing and mitigation capacity."
+  }
+]

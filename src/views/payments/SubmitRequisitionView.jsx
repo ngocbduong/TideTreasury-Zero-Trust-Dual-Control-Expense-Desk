@@ -1,35 +1,44 @@
-import React, { useState } from "react";
-import { PlusIcon } from "../icons.jsx";
-import { ExpenseModel } from "../models/ExpenseModel.js";
+import React, { useEffect, useState } from "react";
+import { PlusIcon } from "../../icons.jsx";
+import { seatLabel, tierFor } from "./approvalLabels.js";
 
-export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
+export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, busy }) {
   const [formPayee, setFormPayee] = useState("");
+  const [formIban, setFormIban] = useState("");
   const [formAmount, setFormAmount] = useState("");
   const [formCategory, setFormCategory] = useState("Cloud Infrastructure");
   const [formPriority, setFormPriority] = useState("STANDARD");
   const [formInvoice, setFormInvoice] = useState("");
   const [formPurpose, setFormPurpose] = useState("");
+  const [preview, setPreview] = useState(null);
 
-  const parsedAmount = parseFloat(formAmount) || 0;
-  const doaPreview = ExpenseModel.getDoATier(
-    { amount: parsedAmount, priority: formPriority },
-    policy
-  );
+  const amount = Number(formAmount);
+
+  // The server decides which signatures are needed; ask it once typing pauses
+  useEffect(() => {
+    setPreview(null);
+    if (!(amount > 0)) return undefined;
+    let current = true;
+    const timer = setTimeout(async () => {
+      const result = await onPreviewQuorum(amount, formPriority);
+      if (current) setPreview(result);
+    }, 250);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [amount, formPriority, onPreviewQuorum]);
 
   function handleSubmit(e) {
     e.preventDefault();
-    const amountNum = parseFloat(formAmount);
-    if (!formPayee || isNaN(amountNum) || amountNum <= 0) {
-      alert("Please enter a valid payee and disbursement amount.");
-      return;
-    }
     onSubmit({
-      payee: formPayee,
-      amount: amountNum,
+      payee: formPayee.trim(),
+      iban: formIban.trim(),
+      amount,
       category: formCategory,
       priority: formPriority,
-      invoiceRef: formInvoice,
-      purpose: formPurpose,
+      invoiceRef: formInvoice.trim(),
+      purpose: formPurpose.trim(),
     });
   }
 
@@ -37,38 +46,23 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
     <div className="expense-card" style={{ maxWidth: "800px", margin: "0 auto", width: "100%" }}>
       <div className="expense-header">
         <div>
-          <h2 style={{ fontSize: "1.25rem", fontWeight: "700" }}>Submit Expense Requisition</h2>
+          <h2 style={{ fontSize: "1.25rem", fontWeight: "700" }}>New payment request</h2>
           <p style={{ fontSize: "0.85rem", color: "var(--text-secondary)" }}>
-            Disbursements follow the Enterprise Delegation of Authority (DoA) matrix and cryptographic quorum policy.
+            The amount and priority decide who has to sign before the money is released.
           </p>
         </div>
-        <span className={doaPreview.badgeClass}>
-          {doaPreview.shortBadge} · {doaPreview.requiredSignatures} {doaPreview.requiredSignatures === 1 ? "Key" : "Keys"} Required
-        </span>
+        {preview && <span className={tierFor(preview.required_quorum).badgeClass}>{tierFor(preview.required_quorum).label}</span>}
       </div>
 
-      {/* DoA Tier Preview Notice */}
-      <div
-        style={{
-          background: "rgba(14, 21, 38, 0.7)",
-          border: "1px solid var(--border-medium)",
-          borderRadius: "8px",
-          padding: "0.75rem 1rem",
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "center",
-          fontSize: "0.8rem",
-        }}
-      >
-        <div>
-          <strong>Authority Classification:</strong> {doaPreview.name}
-          <div style={{ fontSize: "0.75rem", color: "var(--text-muted)", marginTop: "0.15rem" }}>
-            Threshold: {doaPreview.thresholdLabel} · Requires {doaPreview.stages.length} sequential workflow stages
-          </div>
-        </div>
-        <span style={{ fontSize: "0.75rem", color: "var(--emerald-accent)" }}>
-          {doaPreview.stages.map((s) => `Stage ${s.stage}: ${s.label}`).join(" ➔ ")}
-        </span>
+      <div className="doa-stepper-container" aria-live="polite">
+        {preview ? (
+          <span>
+            <strong>Needs {preview.required_quorum} signature{preview.required_quorum > 1 ? "s" : ""}:</strong>{" "}
+            {preview.seats.map((seat) => seatLabel(seat.roles).who).join(" + ")}
+          </span>
+        ) : (
+          <span className="text-muted">Enter an amount to see who must sign.</span>
+        )}
       </div>
 
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
@@ -79,6 +73,7 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
               type="text"
               className="form-input"
               placeholder="e.g. Oracle Cloud Services Ltd."
+              maxLength={120}
               value={formPayee}
               onChange={(e) => setFormPayee(e.target.value)}
               required
@@ -91,6 +86,8 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
               type="number"
               className="form-input"
               placeholder="e.g. 75000"
+              min="0.01"
+              step="0.01"
               value={formAmount}
               onChange={(e) => setFormAmount(e.target.value)}
               required
@@ -122,9 +119,23 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
               onChange={(e) => setFormPriority(e.target.value)}
             >
               <option value="STANDARD">Standard Operating (Normal Review Cycle)</option>
-              <option value="FAST_TRACK_EMERGENCY">⚡ Fast-Track Emergency (1h SLA Notification)</option>
-              <option value="EMERGENCY_VIP">🛡️ Emergency VIP Mandate (Strict Quorum Enforced)</option>
+              <option value="EMERGENCY_VIP">Emergency VIP Mandate (Strict Quorum Enforced)</option>
             </select>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="form-iban">Beneficiary IBAN / Account</label>
+            <input
+              id="form-iban"
+              type="text"
+              className="form-input"
+              placeholder="e.g. DE89370400440532013000"
+              minLength={4}
+              maxLength={64}
+              value={formIban}
+              onChange={(e) => setFormIban(e.target.value)}
+              required
+            />
           </div>
 
           <div className="form-group">
@@ -135,6 +146,8 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
               placeholder="e.g. INV-2026-AP-9901"
               value={formInvoice}
               onChange={(e) => setFormInvoice(e.target.value)}
+              maxLength={80}
+              required
             />
           </div>
 
@@ -146,6 +159,7 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
               placeholder="Detail the operational necessity for this fund release..."
               value={formPurpose}
               onChange={(e) => setFormPurpose(e.target.value)}
+              maxLength={500}
             ></textarea>
           </div>
         </div>
@@ -154,9 +168,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, policy }) {
           <button type="button" className="btn btn-secondary" onClick={onCancel}>
             Cancel
           </button>
-          <button type="submit" className="btn btn-primary">
+          <button type="submit" className="btn btn-primary" disabled={busy}>
             <PlusIcon className="w-4 h-4" />
-            Submit for Quorum Authorization
+            {busy ? "Submitting..." : "Submit for approval"}
           </button>
         </div>
       </form>

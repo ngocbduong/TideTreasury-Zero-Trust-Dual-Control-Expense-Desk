@@ -1,126 +1,117 @@
-// Main Application View orchestrating MVC components
+// Application shell: header, section navigation and the active page
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useAuditScanner } from "./controllers/useAuditScanner.js";
 import { useExpenseDesk } from "./controllers/useExpenseDesk.js";
-import { TopNavigation } from "./views/TopNavigation.jsx";
-import { SecurityBanner } from "./views/SecurityBanner.jsx";
-import { MetricCards } from "./views/MetricCards.jsx";
-import { TabNavigation } from "./views/TabNavigation.jsx";
-import { ExpenseDeskView } from "./views/ExpenseDeskView.jsx";
-import { SubmitRequisitionView } from "./views/SubmitRequisitionView.jsx";
-import { ExploitSandboxView } from "./views/ExploitSandboxView.jsx";
-import { AuditLedgerView } from "./views/AuditLedgerView.jsx";
-import { AuditorWorkspaceView } from "./views/AuditorWorkspaceView.jsx";
 import { CheckCircleIcon, ShieldAlertIcon } from "./icons.jsx";
+import { PageHeader } from "./views/PageHeader.jsx";
+import { Sidebar } from "./views/Sidebar.jsx";
+import { TopNavigation } from "./views/TopNavigation.jsx";
+import { WorkflowPage } from "./views/WorkflowPage.jsx";
+import { AccessPage } from "./views/audit/AccessPage.jsx";
+import { AuditTrailPage } from "./views/audit/AuditTrailPage.jsx";
+import { CyclesPage } from "./views/audit/CyclesPage.jsx";
+import { LedgerPage } from "./views/audit/LedgerPage.jsx";
+import { PlanningPage } from "./views/audit/PlanningPage.jsx";
+import { SamplingPage } from "./views/audit/SamplingPage.jsx";
+import { VouchingPage } from "./views/audit/VouchingPage.jsx";
+import { ExpenseDeskView } from "./views/payments/ExpenseDeskView.jsx";
+import { MetricCards } from "./views/payments/MetricCards.jsx";
+import { SubmitRequisitionView } from "./views/payments/SubmitRequisitionView.jsx";
+import { ExploitSandboxView } from "./views/security/ExploitSandboxView.jsx";
+import { SecurityOverviewPage } from "./views/security/SecurityOverviewPage.jsx";
 
 export default function App() {
+  const desk = useExpenseDesk();
+  const { currentActor, currentActorId, expenses, ledger, activePage, setActivePage, notification, actions } = desk;
+  // Lives here so that audit results survive moving between pages
+  const scanner = useAuditScanner(currentActorId);
   const [engineerMode, setEngineerMode] = useState(false);
-  const {
-    state,
-    allActors,
-    currentActor,
-    currentActorId,
-    setCurrentActorId,
-    isApprover,
-    activeTab,
-    setActiveTab,
-    notification,
-    exploitResults,
-    metrics,
-    actions,
-  } = useExpenseDesk();
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activePage]);
+
+  const audit = { scanner, canAudit: desk.isCommittee, engineerMode, onToggleEngineerMode: setEngineerMode };
+
+  const pages = {
+    workflow: () => <WorkflowPage onNavigate={setActivePage} />,
+    payments_desk: () => (
+      <>
+        <PageHeader title="Approvals" description="Payment requests and who still needs to sign them." />
+        <MetricCards metrics={desk.metrics} />
+        <ExpenseDeskView
+          expenses={expenses}
+          currentActor={currentActor}
+          loading={desk.loading || Boolean(desk.loadError)}
+          busy={desk.busy}
+          onSignExpense={actions.signExpense}
+          onLoadDemo={actions.loadDemoExpenses}
+        />
+      </>
+    ),
+    payments_new: () => (
+      <SubmitRequisitionView
+        busy={desk.busy}
+        onPreviewQuorum={actions.previewQuorum}
+        onSubmit={actions.createExpense}
+        onCancel={() => setActivePage("payments_desk")}
+      />
+    ),
+    audit_planning: () => <PlanningPage audit={audit} />,
+    audit_cycles: () => <CyclesPage audit={audit} />,
+    audit_ledger: () => <LedgerPage audit={audit} />,
+    audit_sampling: () => <SamplingPage audit={audit} onNavigate={setActivePage} />,
+    audit_vouching: () => <VouchingPage audit={audit} />,
+    audit_access: () => <AccessPage audit={audit} />,
+    audit_trail: () => (
+      <AuditTrailPage entries={ledger} integrity={desk.integrity} onExport={actions.exportEvidence} />
+    ),
+    security_overview: () => <SecurityOverviewPage health={desk.health} ledger={ledger} />,
+    security_attacks: () => (
+      <ExploitSandboxView exploitResults={desk.exploitResults} busy={desk.busy} onRunExploit={actions.runExploit} />
+    ),
+  };
 
   return (
     <div className="app-container">
-      {/* Top Header & Identity Switcher */}
       <TopNavigation
-        allActors={allActors}
-        committee={state.committee}
-        operators={state.operators}
-        rogueActor={state.rogueActor}
+        committee={desk.committee}
+        operators={desk.operators}
+        rogueActor={desk.rogueActor}
         currentActor={currentActor}
         currentActorId={currentActorId}
-        onSelectActor={setCurrentActorId}
+        onSelectActor={desk.setCurrentActorId}
       />
 
-      {/* Main Workspace */}
-      <main className="main-content">
-        {/* Toast Notifications */}
-        {notification && (
-          <div
-            className={`result-box ${notification.type === "error" ? "blocked" : ""}`}
-            style={{
-              backgroundColor: notification.type === "success" ? "var(--emerald-bg)" : undefined,
-              borderColor: notification.type === "success" ? "rgba(16, 185, 129, 0.4)" : undefined,
-              color: notification.type === "success" ? "var(--emerald-accent)" : undefined,
-            }}
-          >
-            {notification.type === "success" ? (
-              <CheckCircleIcon className="w-5 h-5" />
-            ) : (
-              <ShieldAlertIcon className="w-5 h-5" />
-            )}
-            <div>{notification.message}</div>
-          </div>
-        )}
-
-        {/* Security Concept Banner */}
-        <SecurityBanner />
-
-        {/* High-Level Financial Metrics */}
-        <MetricCards metrics={metrics} />
-
-        {/* Navigation Tabs */}
-        <TabNavigation
-          activeTab={activeTab}
-          onSelectTab={setActiveTab}
-          expenseCount={state.expenses.length}
-          auditCount={state.auditLogs.length}
-          engineerMode={engineerMode}
-          onToggleEngineerMode={(next) => {
-            setEngineerMode(next);
-            if (!next && activeTab === "exploit_sandbox") setActiveTab("desk");
-          }}
+      <div className="app-body">
+        <Sidebar
+          activePage={activePage}
+          onNavigate={setActivePage}
+          counts={{ payments_desk: expenses.length, audit_trail: ledger?.length }}
         />
 
-        {/* Dynamic View Rendering */}
-        {activeTab === "desk" && (
-          <ExpenseDeskView
-            expenses={state.expenses}
-            policy={state.policy}
-            committee={state.committee}
-            currentActor={currentActor}
-            isApprover={isApprover}
-            onSignExpense={actions.signExpense}
-          />
-        )}
+        <main className="main-content">
+          {desk.loadError && (
+            <div className="result-box blocked" role="alert">
+              <ShieldAlertIcon className="w-5 h-5" />
+              <div>{desk.loadError}</div>
+              <button className="btn btn-secondary" onClick={actions.refresh}>Try again</button>
+            </div>
+          )}
+          {pages[activePage]()}
+        </main>
+      </div>
 
-        {activeTab === "new_expense" && (
-          <SubmitRequisitionView
-            policy={state.policy}
-            onSubmit={actions.createExpense}
-            onCancel={() => setActiveTab("desk")}
-          />
-        )}
-
-        {activeTab === "exploit_sandbox" && (
-          <ExploitSandboxView
-            exploitResults={exploitResults}
-            onRunExploit={actions.runExploit}
-          />
-        )}
-
-        {activeTab === "auditor_workspace" && (
-          <AuditorWorkspaceView
-            currentActorId={currentActorId}
-            engineerMode={engineerMode}
-          />
-        )}
-
-        {activeTab === "audit_log" && (
-          <AuditLedgerView auditLogs={state.auditLogs} />
-        )}
-      </main>
+      {notification && (
+        <div className={`result-box toast ${notification.type === "error" ? "blocked" : "success"}`} role="status">
+          {notification.type === "success" ? (
+            <CheckCircleIcon className="w-5 h-5" />
+          ) : (
+            <ShieldAlertIcon className="w-5 h-5" />
+          )}
+          <div>{notification.message}</div>
+        </div>
+      )}
     </div>
   );
 }

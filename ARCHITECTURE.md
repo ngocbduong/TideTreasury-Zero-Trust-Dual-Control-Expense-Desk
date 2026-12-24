@@ -37,8 +37,8 @@ TideTreasury enforces strict **Hexagonal Architecture (Ports & Adapters)** and *
 ```mermaid
 flowchart TD
     subgraph FE["Frontend Container — React + Vite (Headless UI)"]
-        UI["Views: ExpenseDesk, AuditorWorkspace, AuditLedger"]
-        HOOK["Controllers: useAuditScanner (State & API Orchestration)"]
+        UI["Views: payments/, audit/, security/"]
+        HOOK["Controllers: useExpenseDesk, useAuditScanner, exploitScenarios (State & API Orchestration)"]
         API["Services: treasuryApi.js (JSON + Multipart FormData)"]
         UI --> HOOK --> API
     end
@@ -126,7 +126,7 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor Aud as External / Internal Auditor
-    participant UI as AuditorWorkspaceView (React)
+    participant UI as Audit pages (React)
     participant API as FastAPI Backend
     participant Plan as PlanningService (ISA 315/320/520)
     participant Cyc as CycleAuditService (Full-IFRS)

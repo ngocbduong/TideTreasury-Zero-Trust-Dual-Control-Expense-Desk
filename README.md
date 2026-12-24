@@ -2,7 +2,7 @@
 
 [![built with TideCloak](https://img.shields.io/badge/built%20with-TideCloak-004B49)](https://tide.org/tidecloak)
 
-**TideTreasury** is a zero-trust financial disbursement & GRC control platform combining a **React + Vite** desk with a **Hexagonal FastAPI + Append-Only Ledger backend** (`backend/`). It enforces cryptographic multi-signature quorum (`2-of-4` standard, `3-of-4` VIP Super-Quorum), Segregation of Duties (SoD), pre-approval fraud screening, and Tamper-evident audit logging to eliminate single-admin privilege abuse, split-transaction smurfing, and AI Deepfake CEO fraud.
+**TideTreasury** is a zero-trust financial disbursement & GRC control platform combining a **React + Vite** desk with a **Hexagonal FastAPI + Append-Only Ledger backend** (`backend/`). It enforces cryptographic multi-signature quorum (`2-of-4` from $5,000: CFO + CCO/Auditor; `3-of-4` above $100,000 or VIP: CFO + CCO/Auditor + CEO), Segregation of Duties (SoD), pre-approval fraud screening, and Tamper-evident audit logging to eliminate single-admin privilege abuse, split-transaction smurfing, and AI Deepfake CEO fraud.
 
 ---
 
@@ -48,9 +48,9 @@ flowchart LR
 
 ```text
 [React + Vite UI] ──(Bearer / OIDC)──▶ [FastAPI Control & GRC Backend] ──▶ [TideCloak Enclave]
-  │  (Expense Desk +                     ├── domain/      (Pure Python: State Machine, SHA-256 Chain,
-  │   Audit Ledger +                     │                 SoD & Stage-Gate Policies, Fraud Rules)
-  │   Red-Team Sandbox)                  ├── ports/       (typing.Protocol interfaces — DIP / ISP)
+  │  (Payments +                         ├── domain/      (Pure Python: State Machine, SHA-256 Chain,
+  │   Audit +                            │                 SoD & Stage-Gate Policies, Fraud Rules)
+  │   Security)                          ├── ports/       (typing.Protocol interfaces — DIP / ISP)
   │                                      ├── application/ (Chain of Responsibility + Atomic UoW Services)
   │                                      └── adapters/    (Append-Only SQLite/PG Repo, Circuit Breaker,
   │                                                        JSON/CSV Audit Evidence Exporters)
@@ -74,7 +74,7 @@ flowchart LR
 | **SOX 404 / Immutable Trail** | Immutability & traceability of financial audit records | Chained `SHA-256` `audit_ledger` + DB triggers forbidding `UPDATE`/`DELETE` + `GET /api/audit/verify` |
 | **IFRS (Financial Reporting Controls)** | Cut-off, completeness & accuracy of financial statement assertions | `SequenceGapAndDuplicateRule` (Completeness/Existence), `MonetaryUnitSampler` (ISA 530), and immutable approval evidence for material disbursements |
 | **ISO/IEC 27001 (A.5 / A.8)** | Access Control, Privileged Access & Tamper-Evident Logging | Role-gated committee authority, blocked attempt logging, security HTTP headers (`no-store`, `DENY`) |
-| **EU DORA (Art. 6 / ICT Risk)** | Operational Resilience & Fraud/Social-Engineering Safeguards | `StageGatePolicy` (VIP requires CCO/Auditor), `FraudScreeningEngine` (Split-Tx, Dup Invoice, Off-Hours), Fail-Closed Circuit Breaker |
+| **EU DORA (Art. 6 / ICT Risk)** | Operational Resilience & Fraud/Social-Engineering Safeguards | `StageGatePolicy` (each signature must fill a mandatory seat: CFO, CCO/Auditor, plus CEO for VIP), `FraudScreeningEngine` (Split-Tx, Dup Invoice, Off-Hours), Fail-Closed Circuit Breaker |
 | **Big 4 Audit Readiness** | Independent External Audit Evidence | One-click `GET /api/audit/export?fmt=json|csv` with cryptographic root hash & chain verification status |
 | **ISA 315 / 320 / 520 (Planning & Analytical Review)** | Risk Assessment, Materiality & Preliminary Variance Analysis | `POST /api/planning/analytical-review` checks Trial Balance Debit/Credit & Roll-Forward integrity, computes Overall/Performance/Clearly Trivial Materiality (OM/PM/CTT), runs CY vs PY Horizontal Flux & Financial Ratios (Gross Margin, DSO, DIO, DPO), and outputs In-Scope Audit Cycles & Target Assertions |
 | **ISA 330 / Full-IFRS (12 Cycles & Assertions)** | Materiality-Aware Substantive Testing across Balance Sheet, P&L & Cash Flow (12×6 Matrix) | `POST /api/audit/cycles/analyze` runs 30 substantive tests across all 12 Full-IFRS cycles (`Revenue & AR`, `Purchases & AP`, `Cash & Bank`, `Inventory & COGS`, `Fixed & Intangible Assets` IAS 16/38/36, `Leases` IFRS 16, `Payroll & Benefits` IAS 19, `Provisions` IAS 37, `Income Taxes` IAS 12, `Equity/Loans/Finance Costs` IAS 1/23/24, `FX Revaluation` IAS 21, and `P&L / Cash Flow / GL Closing` IAS 7 & ISA 240) |
@@ -100,7 +100,7 @@ docker compose up --build -d
 * Backend API & Swagger Docs: **`http://localhost:8000/docs`**
 * TideCloak Console: **`http://localhost:8080`** (`admin` / `password`)
 
-### 2. Run Backend Unit, Red-Team, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (30 Tests)
+### 2. Run Backend Unit, Red-Team, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (67 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt
@@ -113,4 +113,6 @@ cd TideTreasury
 npm install
 npm run dev
 ```
-Open **`http://localhost:5174`** in your browser.
+Open **`http://localhost:5174`** in your browser. The backend must be running: every page uses the live API. The app opens on a clickable **Workflow map**. The menu has three areas: **Payments** (approvals, new request), **Audit** (six numbered steps and the audit trail) and **Security** (control status, signing rules, attack tests). On an empty database, choose **Submit sample requests** to create demo data.
+
+> **Demo identities:** the identity switcher uses fixed development tokens (`token-cfo`, ...) and signatures come from a local HMAC simulator (`LocalQuorumEnclave`). TideCloak login is not yet connected to API authorization, so do not expose this build to real users.

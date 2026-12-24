@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 
@@ -36,14 +38,16 @@ from app.application.services import (
     GovernanceViolationError,
     SubmitExpenseCommand,
 )
+from app.domain.csv_input import AuditInputError
 from app.domain.fraud_rules import FraudScreeningEngine
-from app.domain.models import Actor, PolicyConfig, Priority
+from app.domain.models import COMMITTEE_ROLES, Actor, Expense, PolicyConfig, Priority, Role, UnsupportedCurrencyError
+from app.ports.repositories import ConcurrencyConflictError
 
 
 class SubmitExpenseRequest(BaseModel):
     payee: str = Field(..., min_length=1, max_length=120)
     iban_or_account: str = Field(..., min_length=4, max_length=64)
-    amount: float = Field(..., gt=0)
+    amount: float = Field(..., gt=0, allow_inf_nan=False)
     currency: str = Field(default="USD", min_length=3, max_length=6)
     category: str = Field(default="Operations", max_length=80)
     priority: Priority = Priority.STANDARD
@@ -237,6 +241,35 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
+    def _require_roles(*roles: Role):
+        def dependency(actor: Actor = Depends(get_actor)) -> Actor:
+            if actor.role not in roles:
+                raise HTTPException(
+                    status_code=403,
+                    detail={
+                        "code": "ROLE_NOT_PERMITTED",
+                        "message": f"{actor.name} ({actor.role.value}) is not permitted to use audit functions.",
+                        "compliance_ref": "ITGC-UAM / Segregation of Duties",
+                    },
+                )
+            return actor
+
+        return dependency
+
+    # Running and reading audits: committee only. Suppressing findings: independent control functions only.
+    audit_actor = _require_roles(*COMMITTEE_ROLES)
+    exception_actor = _require_roles(Role.CCO, Role.AUDITOR)
+
+    def _error_handler(status_code: int):
+        def handler(_request, exc: Exception) -> JSONResponse:
+            return JSONResponse(status_code=status_code, content={"detail": str(exc)})
+
+        return handler
+
+    app.add_exception_handler(AuditInputError, _error_handler(400))
+    app.add_exception_handler(UnsupportedCurrencyError, _error_handler(422))
+    app.add_exception_handler(ConcurrencyConflictError, _error_handler(409))
+
     @app.get("/api/health")
     def health():
         v = container.audit_svc.verify_integrity()
@@ -247,9 +280,22 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             "ledger_entries": v.total_entries,
         }
 
+    def _expense_response(expense: Expense, actor: Actor) -> dict:
+        return {**asdict(expense), "approval": asdict(container.disbursement_svc.approval_view(expense, actor))}
+
+    @app.get("/api/policy/quorum")
+    def preview_quorum(
+        amount: float = Query(..., gt=0, allow_inf_nan=False),
+        currency: str = "USD",
+        priority: Priority = Priority.STANDARD,
+        actor: Actor = Depends(get_actor),
+    ):
+        required, seats = container.disbursement_svc.preview_quorum(amount, currency, priority)
+        return {"required_quorum": required, "seats": [asdict(s) for s in seats]}
+
     @app.get("/api/expenses")
     def list_expenses(actor: Actor = Depends(get_actor)):
-        return [asdict(e) for e in container.disbursement_svc.list_expenses()]
+        return [_expense_response(e, actor) for e in container.disbursement_svc.list_expenses()]
 
     @app.post("/api/expenses", status_code=201)
     def submit_expense(
@@ -271,13 +317,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             ),
             actor=actor,
         )
-        return asdict(exp)
+        return _expense_response(exp, actor)
 
     @app.post("/api/expenses/{expense_id}/sign")
     def sign_expense(expense_id: str, actor: Actor = Depends(get_actor)):
         try:
             exp = container.disbursement_svc.sign(expense_id, actor)
-            return asdict(exp)
+            return _expense_response(exp, actor)
         except ExpenseNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except GovernanceViolationError as exc:
@@ -289,15 +335,15 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     @app.get("/api/audit/ledger")
-    def list_ledger(actor: Actor = Depends(get_actor)):
+    def list_ledger(actor: Actor = Depends(audit_actor)):
         return [asdict(a) for a in container.audit_svc.list_ledger()]
 
     @app.get("/api/audit/verify")
-    def verify_ledger(actor: Actor = Depends(get_actor)):
+    def verify_ledger(actor: Actor = Depends(audit_actor)):
         return asdict(container.audit_svc.verify_integrity())
 
     @app.get("/api/audit/export")
-    def export_evidence(fmt: str = "json", actor: Actor = Depends(get_actor)):
+    def export_evidence(fmt: str = "json", actor: Actor = Depends(audit_actor)):
         try:
             filename, ctype, content = container.audit_svc.export_evidence_pack(fmt=fmt)
         except ValueError as exc:
@@ -309,11 +355,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/scanner/sap-sod")
-    def scan_sap_sod(body: CsvScanRequest, actor: Actor = Depends(get_actor)):
+    def scan_sap_sod(body: CsvScanRequest, actor: Actor = Depends(audit_actor)):
         return asdict(container.scanner_svc.scan_sap_sod(body.csv_content, actor))
 
     @app.post("/api/scanner/journal-entries")
-    def scan_journal_entries(body: JournalScanRequest, actor: Actor = Depends(get_actor)):
+    def scan_journal_entries(body: JournalScanRequest, actor: Actor = Depends(audit_actor)):
         return asdict(
             container.scanner_svc.scan_journal_entries(
                 body.csv_content,
@@ -324,11 +370,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.get("/api/scanner/expected-patterns")
-    def list_expected_patterns(actor: Actor = Depends(get_actor)):
+    def list_expected_patterns(actor: Actor = Depends(audit_actor)):
         return [asdict(p) for p in container.scanner_svc.list_expected_patterns()]
 
     @app.post("/api/scanner/expected-patterns")
-    def add_expected_pattern(body: ExpectedPatternRequest, actor: Actor = Depends(get_actor)):
+    def add_expected_pattern(body: ExpectedPatternRequest, actor: Actor = Depends(exception_actor)):
         return asdict(
             container.scanner_svc.add_expected_pattern(
                 pattern_type=body.pattern_type,
@@ -339,14 +385,14 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.delete("/api/scanner/expected-patterns/{pattern_id}")
-    def delete_expected_pattern(pattern_id: str, actor: Actor = Depends(get_actor)):
+    def delete_expected_pattern(pattern_id: str, actor: Actor = Depends(exception_actor)):
         deleted = container.scanner_svc.delete_expected_pattern(pattern_id, actor)
         if not deleted:
             raise HTTPException(status_code=404, detail="Expected pattern not found")
         return {"deleted": True, "pattern_id": pattern_id}
 
     @app.post("/api/scanner/audit-sampling")
-    def run_audit_sampling(body: AuditSamplingRequest, actor: Actor = Depends(get_actor)):
+    def run_audit_sampling(body: AuditSamplingRequest, actor: Actor = Depends(audit_actor)):
         return asdict(
             container.scanner_svc.run_audit_statistics(
                 body.csv_content, actor, sample_size=body.sample_size, seed=body.seed
@@ -354,7 +400,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/planning/analytical-review")
-    def run_analytical_review(body: AnalyticalReviewRequest, actor: Actor = Depends(get_actor)):
+    def run_analytical_review(body: AnalyticalReviewRequest, actor: Actor = Depends(audit_actor)):
         return asdict(
             container.planning_svc.run_analytical_review(
                 body.csv_content,
@@ -365,7 +411,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         )
 
     @app.post("/api/audit/cycles/analyze")
-    def run_cycle_audit(body: CycleAuditRequest, actor: Actor = Depends(get_actor)):
+    def run_cycle_audit(body: CycleAuditRequest, actor: Actor = Depends(audit_actor)):
         return asdict(
             container.cycle_audit_svc.run_cycle_audit(
                 body.csv_content,
@@ -390,7 +436,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         file: UploadFile = File(...),
         benchmark: str = Form("revenue"),
         pct_threshold: float = Form(15.0),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         csv_text, _ = await _ingest_upload(file)
         return asdict(
@@ -405,11 +451,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/upload/audit/cycles/analyze")
     async def upload_cycle_audit(
         file: UploadFile = File(...),
-        performance_materiality: float = Form(10_000.0),
-        clearly_trivial: float = Form(500.0),
+        performance_materiality: float = Form(10_000.0, gt=0),
+        clearly_trivial: float = Form(500.0, ge=0),
         fiscal_year_end: str = Form("2026-12-31"),
         selected_cycles: Optional[str] = Form(None),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         csv_text, _ = await _ingest_upload(file)
         cycles = [c.strip() for c in selected_cycles.split("|") if c.strip()] if selected_cycles else None
@@ -427,11 +473,11 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/upload/scanner/journal-entries")
     async def upload_journal_entries(
         file: UploadFile = File(...),
-        performance_materiality: float = Form(10_000.0),
-        clearly_trivial: float = Form(500.0),
+        performance_materiality: float = Form(10_000.0, gt=0),
+        clearly_trivial: float = Form(500.0, ge=0),
         sample_size: int = Form(5),
         seed: int = Form(42),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         csv_text, raw_sha = await _ingest_upload(file)
         jet = container.scanner_svc.scan_journal_entries(
@@ -456,7 +502,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     @app.post("/api/upload/scanner/sap-sod")
     async def upload_sap_sod(
         file: UploadFile = File(...),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         csv_text, _ = await _ingest_upload(file)
         return asdict(container.scanner_svc.scan_sap_sod(csv_text, actor))
@@ -469,7 +515,7 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         expected_iban: Optional[str] = Form(None),
         ocr_text_override: Optional[str] = Form(None),
         file: Optional[UploadFile] = File(None),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         raw_bytes = await file.read() if file is not None else b""
         filename = (file.filename if file is not None else "inline_invoice.txt") or "inline_invoice.txt"
@@ -494,12 +540,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     async def vouch_batch_documents(
         mus_samples_json: str = Form(...),
         files: List[UploadFile] = File(...),
-        actor: Actor = Depends(get_actor),
+        actor: Actor = Depends(audit_actor),
     ):
         try:
             samples = json.loads(mus_samples_json)
             if not isinstance(samples, list) or not samples:
                 raise ValueError("mus_samples_json must be a non-empty JSON array.")
+            for sample in samples:
+                if not isinstance(sample, dict) or not sample.get("doc_number"):
+                    raise ValueError("each sample must be an object with a doc_number.")
+                if not math.isfinite(float(sample.get("amount") or 0.0)):
+                    raise ValueError("sample amount must be a finite number.")
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"Invalid mus_samples_json: {exc}") from exc
 

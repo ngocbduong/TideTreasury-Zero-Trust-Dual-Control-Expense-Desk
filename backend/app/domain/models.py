@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 
 class ExpenseStatus(str, Enum):
@@ -31,6 +31,9 @@ class Role(str, Enum):
     SYSADMIN = "SYSADMIN"
 
 
+COMMITTEE_ROLES: FrozenSet[Role] = frozenset({Role.CEO, Role.CFO, Role.CCO, Role.AUDITOR})
+
+
 @dataclass(frozen=True)
 class Actor:
     id: str
@@ -41,7 +44,7 @@ class Actor:
 
     @property
     def is_committee(self) -> bool:
-        return self.role in {Role.CEO, Role.CFO, Role.CCO, Role.AUDITOR}
+        return self.role in COMMITTEE_ROLES
 
 
 @dataclass(frozen=True)
@@ -62,10 +65,25 @@ class RiskFlag:
     compliance_ref: str  # e.g. "DORA Art. 6", "ITGC-SoD", "SOX 404"
 
 
+class UnsupportedCurrencyError(ValueError):
+    """Raised when an amount cannot be compared with the USD thresholds (fail closed)."""
+
+
+# Deliberately rounded up so that rate drift escalates approval instead of weakening it.
+DEFAULT_USD_RATES: Dict[str, float] = {
+    "USD": 1.0,
+    "EUR": 1.25,
+    "GBP": 1.45,
+    "CHF": 1.35,
+    "VND": 0.00005,
+}
+
+
 @dataclass(frozen=True)
 class PolicyConfig:
     high_value_threshold_usd: float = 5_000.0
-    vip_threshold_usd: float = 1_000_000.0
+    vip_threshold_usd: float = 100_000.0
+    usd_rates: Dict[str, float] = field(default_factory=lambda: dict(DEFAULT_USD_RATES))
     standard_quorum: int = 2
     vip_quorum: int = 3
     split_tx_window_hours: int = 24
@@ -75,6 +93,15 @@ class PolicyConfig:
         (Role.SYSADMIN, Role.CFO),
         (Role.SYSADMIN, Role.CEO),
     )
+
+    def to_usd(self, amount: float, currency: str) -> float:
+        code = currency.strip().upper()
+        rate = self.usd_rates.get(code)
+        if rate is None:
+            raise UnsupportedCurrencyError(
+                f"Currency '{code}' is not supported. Supported: {', '.join(sorted(self.usd_rates))}."
+            )
+        return amount * rate
 
 
 @dataclass

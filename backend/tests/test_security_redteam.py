@@ -204,7 +204,7 @@ def test_redteam_7_enclave_outage_fails_closed_with_circuit_breaker(client):
 
     container.enclave.simulate_outage = True
     for _ in range(3):
-        r = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-ceo"))
+        r = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-cfo"))
         assert r.status_code == 503
     assert container.enclave.breaker.state == "OPEN"
 

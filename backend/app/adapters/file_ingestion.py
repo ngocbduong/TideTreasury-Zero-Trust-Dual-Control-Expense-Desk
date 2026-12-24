@@ -28,7 +28,10 @@ def _xlsx_bytes_to_csv(raw_bytes: bytes) -> str:
             "Excel (.xlsx) ingestion requires openpyxl. Install openpyxl or upload a .csv export."
         ) from exc
 
-    wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(raw_bytes), read_only=True, data_only=True)
+    except Exception as exc:  # openpyxl leaks zip/XML/KeyError types for malformed files
+        raise FileIngestionError("File is not a readable Excel (.xlsx) workbook.") from exc
     try:
         ws = wb.active
         buf = io.StringIO()

@@ -8,6 +8,10 @@ from app.domain.erp_scanner import ExpectedPattern
 from app.domain.models import AuditEntry, Expense
 
 
+class ConcurrencyConflictError(RuntimeError):
+    """Raised when a record changed between being read and being saved."""
+
+
 class ExpenseReadRepo(Protocol):
     def get_by_id(self, expense_id: str) -> Optional[Expense]: ...
     def get_by_idempotency_key(self, key: str) -> Optional[Expense]: ...

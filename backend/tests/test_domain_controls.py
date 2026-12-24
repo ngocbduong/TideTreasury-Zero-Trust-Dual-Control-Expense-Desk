@@ -24,7 +24,7 @@ def test_state_machine_blocks_mutation_from_terminal_disbursed():
 def test_hash_chain_detects_tampered_payload():
     h1 = compute_entry_hash(
         seq_id=1, timestamp="2026-12-08T10:00:00Z", actor_id="a1", action="PROPOSE",
-        expense_id="EXP-1", details="original", prev_hash=GENESIS_HASH,
+        expense_id="EXP-1", details="original", prev_hash=GENESIS_HASH, actor_name="Alice", verified=True,
     )
     e1 = AuditEntry(1, "2026-12-08T10:00:00Z", "a1", "Alice", "PROPOSE", "EXP-1", "original", GENESIS_HASH, h1)
     assert verify_chain([e1]).valid is True
@@ -39,6 +39,8 @@ def test_quorum_calculator_thresholds():
     cfg = PolicyConfig()
     assert QuorumCalculator.required_signatures(1_000, Priority.STANDARD, cfg) == 1
     assert QuorumCalculator.required_signatures(5_000, Priority.STANDARD, cfg) == 2
+    assert QuorumCalculator.required_signatures(100_000, Priority.STANDARD, cfg) == 2
+    assert QuorumCalculator.required_signatures(100_001, Priority.STANDARD, cfg) == 3
     assert QuorumCalculator.required_signatures(95_000_000, Priority.EMERGENCY_VIP, cfg) == 3
 
 

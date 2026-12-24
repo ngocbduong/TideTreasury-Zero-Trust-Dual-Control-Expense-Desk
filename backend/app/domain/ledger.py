@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional, Sequence
 from .models import AuditEntry
 
 GENESIS_HASH = "GENESIS_BLOCK_TIDETREASURY_V2"
+# v2 hashes also cover actor_name and verified; unprefixed hashes are entries written before that.
+HASH_V2_PREFIX = "v2:"
 
 
 def compute_expense_digest(
@@ -46,24 +48,28 @@ def compute_entry_hash(
     expense_id: Optional[str],
     details: str,
     prev_hash: str,
+    actor_name: str,
+    verified: bool,
     metadata: Optional[Dict[str, Any]] = None,
+    legacy: bool = False,
 ) -> str:
     """Compute chained SHA-256 hash binding this entry to `prev_hash`."""
-    payload = json.dumps(
-        {
-            "seq_id": seq_id,
-            "timestamp": timestamp,
-            "actor_id": actor_id,
-            "action": action,
-            "expense_id": expense_id,
-            "details": details,
-            "prev_hash": prev_hash,
-            "metadata": metadata or {},
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    fields: Dict[str, Any] = {
+        "seq_id": seq_id,
+        "timestamp": timestamp,
+        "actor_id": actor_id,
+        "action": action,
+        "expense_id": expense_id,
+        "details": details,
+        "prev_hash": prev_hash,
+        "metadata": metadata or {},
+    }
+    if not legacy:
+        fields["actor_name"] = actor_name
+        fields["verified"] = verified
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"))
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return digest if legacy else HASH_V2_PREFIX + digest
 
 
 @dataclass(frozen=True)
@@ -82,6 +88,7 @@ def verify_chain(entries: Sequence[AuditEntry]) -> ChainVerificationResult:
 
     ordered = sorted(entries, key=lambda e: e.seq_id)
     expected_prev = GENESIS_HASH
+    seen_v2 = False
     for idx, entry in enumerate(ordered, start=1):
         if entry.seq_id != idx:
             return ChainVerificationResult(
@@ -99,6 +106,16 @@ def verify_chain(entries: Sequence[AuditEntry]) -> ChainVerificationResult:
                 reason=f"Broken prev_hash link at seq_id={entry.seq_id}",
                 root_hash=expected_prev,
             )
+        is_v2 = entry.entry_hash.startswith(HASH_V2_PREFIX)
+        if seen_v2 and not is_v2:
+            return ChainVerificationResult(
+                valid=False,
+                total_entries=len(ordered),
+                broken_seq_id=entry.seq_id,
+                reason=f"Hash format downgrade detected at seq_id={entry.seq_id}",
+                root_hash=expected_prev,
+            )
+        seen_v2 = is_v2
         recomputed = compute_entry_hash(
             seq_id=entry.seq_id,
             timestamp=entry.timestamp,
@@ -107,7 +124,10 @@ def verify_chain(entries: Sequence[AuditEntry]) -> ChainVerificationResult:
             expense_id=entry.expense_id,
             details=entry.details,
             prev_hash=entry.prev_hash,
+            actor_name=entry.actor_name,
+            verified=entry.verified,
             metadata=entry.metadata,
+            legacy=not is_v2,
         )
         if entry.entry_hash != recomputed:
             return ChainVerificationResult(

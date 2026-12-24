@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import List, Protocol, Sequence
 
-from .models import Expense, PolicyConfig, Priority, RiskFlag
+from .models import Expense, PolicyConfig, Priority, RiskFlag, UnsupportedCurrencyError
 
 
 class FraudRule(Protocol):
@@ -30,7 +30,8 @@ class SplitTransactionRule:
         recent_expenses: Sequence[Expense],
         config: PolicyConfig,
     ) -> List[RiskFlag]:
-        if candidate.amount >= config.high_value_threshold_usd:
+        candidate_usd = config.to_usd(candidate.amount, candidate.currency)
+        if candidate_usd >= config.high_value_threshold_usd:
             return []
         try:
             cand_dt = datetime.fromisoformat(candidate.created_at)
@@ -38,7 +39,7 @@ class SplitTransactionRule:
             cand_dt = datetime.now(timezone.utc)
         cutoff = cand_dt - timedelta(hours=config.split_tx_window_hours)
 
-        same_account_sum = candidate.amount
+        same_account_sum = candidate_usd
         matched_ids: List[str] = []
         for prev in recent_expenses:
             if prev.id == candidate.id:
@@ -50,7 +51,11 @@ class SplitTransactionRule:
             except ValueError:
                 continue
             if prev_dt >= cutoff:
-                same_account_sum += prev.amount
+                try:
+                    same_account_sum += config.to_usd(prev.amount, prev.currency)
+                except UnsupportedCurrencyError:
+                    # Records predating the currency allow-list: assume the worst and escalate
+                    same_account_sum += config.high_value_threshold_usd
                 matched_ids.append(prev.id)
 
         if matched_ids and same_account_sum >= config.high_value_threshold_usd:

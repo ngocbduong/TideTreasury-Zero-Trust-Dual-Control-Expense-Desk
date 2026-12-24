@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Protocol, Sequence, Set, Tuple
+
+from .csv_input import parse_amount, read_csv_rows
 
 
 @dataclass(frozen=True)
@@ -697,7 +697,7 @@ class JournalAuditEngine:
 
 
 def parse_sap_sod_csv(csv_text: str) -> List[SapUserRoleRow]:
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    rows = read_csv_rows(csv_text, ["user_id", "tcode"], key_column="user_id")
     return [
         SapUserRoleRow(
             user_id=row["user_id"],
@@ -705,24 +705,28 @@ def parse_sap_sod_csv(csv_text: str) -> List[SapUserRoleRow]:
             department=row.get("department", ""),
             tcode=row["tcode"],
         )
-        for row in reader
-        if row.get("user_id") and row.get("tcode")
+        for row in rows
+        if row.get("tcode")
     ]
 
 
 def parse_journal_entries_csv(csv_text: str) -> List[JournalEntryRow]:
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    rows = read_csv_rows(
+        csv_text,
+        ["doc_number", "posting_date", "user_id", "vendor_or_account", "amount"],
+        key_column="doc_number",
+    )
     return [
         JournalEntryRow(
             doc_number=row["doc_number"],
-            posting_date=row["posting_date"],
-            user_id=row["user_id"],
-            vendor_or_account=row["vendor_or_account"],
-            amount=float(row["amount"]),
+            posting_date=row["posting_date"] or "",
+            user_id=row["user_id"] or "",
+            vendor_or_account=row["vendor_or_account"] or "",
+            amount=parse_amount(row, "amount", row["doc_number"]),
             currency=row.get("currency", "EUR"),
             entry_type=row.get("entry_type", "MANUAL"),
             description=row.get("description", ""),
         )
-        for row in reader
-        if row.get("doc_number") and row.get("amount")
+        for row in rows
+        if row.get("amount")
     ]

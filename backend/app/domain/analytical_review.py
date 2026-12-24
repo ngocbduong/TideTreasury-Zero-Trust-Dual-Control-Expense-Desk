@@ -5,10 +5,10 @@ Pure Python, zero external framework dependencies, 100% deterministic & explaina
 
 from __future__ import annotations
 
-import csv
-import io
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
+
+from .csv_input import AuditInputError, parse_amount, read_csv_rows
 
 
 @dataclass(frozen=True)
@@ -103,22 +103,22 @@ CYCLE_ASSERTIONS: Dict[str, List[str]] = {
 
 
 def parse_trial_balance_csv(csv_text: str) -> List[TrialBalanceRow]:
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    amount_columns = ["py_closing", "cy_opening", "cy_debit", "cy_credit", "cy_closing"]
+    source = read_csv_rows(csv_text, ["account_code", "category", *amount_columns], key_column="account_code")
     rows: List[TrialBalanceRow] = []
-    for r in reader:
-        if not r.get("account_code"):
-            continue
+    for r in source:
+        code = r["account_code"].strip()
         rows.append(
             TrialBalanceRow(
-                account_code=r["account_code"].strip(),
+                account_code=code,
                 account_name=r.get("account_name", "").strip(),
                 category=r.get("category", "OPEX").strip().upper(),
                 audit_cycle=r.get("audit_cycle", "Payroll & OpEx").strip(),
-                py_closing=float(r.get("py_closing") or 0.0),
-                cy_opening=float(r.get("cy_opening") or 0.0),
-                cy_debit=float(r.get("cy_debit") or 0.0),
-                cy_credit=float(r.get("cy_credit") or 0.0),
-                cy_closing=float(r.get("cy_closing") or 0.0),
+                py_closing=parse_amount(r, "py_closing", code),
+                cy_opening=parse_amount(r, "cy_opening", code),
+                cy_debit=parse_amount(r, "cy_debit", code),
+                cy_credit=parse_amount(r, "cy_credit", code),
+                cy_closing=parse_amount(r, "cy_closing", code),
             )
         )
     return rows
@@ -175,7 +175,9 @@ class MaterialityCalculator:
     ) -> MaterialityThresholds:
         b = benchmark.lower().strip()
         if b not in self.BENCHMARK_DEFAULTS:
-            b = "revenue"
+            raise AuditInputError(
+                f"Unknown materiality benchmark '{benchmark}'. Use: {', '.join(self.BENCHMARK_DEFAULTS)}."
+            )
         pct = benchmark_pct if (benchmark_pct and benchmark_pct > 0) else self.BENCHMARK_DEFAULTS[b]
 
         revenue = sum(r.cy_closing for r in rows if r.category == "REVENUE")

@@ -85,6 +85,7 @@ class MonetaryUnitSampler:
                     seen_docs.add(e.doc_number)
                     selected.append({
                         "doc_number": e.doc_number,
+                        "posting_date": e.posting_date,
                         "amount": round(amt, 2),
                         "currency": e.currency,
                         "user_id": e.user_id,

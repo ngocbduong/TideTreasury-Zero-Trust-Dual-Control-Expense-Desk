@@ -11,11 +11,11 @@ Builds a 12x6 Audit Assertions Coverage Matrix across 12 IFRS Audit Cycles and 6
 
 from __future__ import annotations
 
-import csv
-import io
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Dict, List, Optional, Protocol, Sequence
+
+from .csv_input import AuditInputError, parse_amount, read_csv_rows
 
 
 AUDIT_CYCLES: List[str] = [
@@ -216,11 +216,11 @@ def _opt_int(raw: Optional[str]) -> Optional[int]:
 
 
 def parse_cycle_transactions_csv(csv_text: str) -> List[CycleTransaction]:
-    reader = csv.DictReader(io.StringIO(csv_text.strip()))
+    source = read_csv_rows(
+        csv_text, ["doc_number", "posting_date", "account_code", "amount"], key_column="doc_number"
+    )
     rows: List[CycleTransaction] = []
-    for r in reader:
-        if not r.get("doc_number"):
-            continue
+    for r in source:
         acc = (r.get("account_code") or "").strip()
         et = (r.get("entry_type") or "AUTO").strip().upper()
         cf = (r.get("cf_section") or "").strip().upper()
@@ -232,7 +232,7 @@ def parse_cycle_transactions_csv(csv_text: str) -> List[CycleTransaction]:
                 account_code=acc,
                 account_name=(r.get("account_name") or "").strip(),
                 audit_cycle=cyc,
-                amount=float(r.get("amount") or 0.0),
+                amount=parse_amount(r, "amount", r["doc_number"]),
                 entry_type=et,
                 counterparty=(r.get("counterparty") or "").strip(),
                 description=(r.get("description") or "").strip(),
@@ -1114,7 +1114,9 @@ class CycleAssertionAuditEngine:
         fiscal_year_end: str = "2026-12-31",
         selected_cycles: Optional[Sequence[str]] = None,
     ) -> CycleAuditReport:
-        fye = _parse_date(fiscal_year_end) or date(2026, 12, 31)
+        fye = _parse_date(fiscal_year_end)
+        if fye is None:
+            raise AuditInputError(f"Invalid fiscal year end '{fiscal_year_end}'. Use YYYY-MM-DD.")
         pm = max(float(performance_materiality), 1.0)
         ctt = max(float(clearly_trivial), 0.0)
 

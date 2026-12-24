@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import uuid
-from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional, Tuple
+from dataclasses import dataclass, replace
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from app.application.pipeline import ApprovalPipeline
 from app.domain.fraud_rules import FraudScreeningEngine
 from app.domain.ledger import ChainVerificationResult, compute_expense_digest, verify_chain
 from app.domain.models import (
+    COMMITTEE_ROLES,
     Actor,
     AuditEntry,
     Expense,
     ExpenseStatus,
     PolicyConfig,
     Priority,
+    Role,
+    SignatureRecord,
+    UnsupportedCurrencyError,
 )
-from app.domain.policies import QuorumCalculator
+from app.domain.policies import QuorumCalculator, QuorumComposition
 from app.domain.state_machine import ExpenseStateMachine
 from app.ports.repositories import UnitOfWork
 from app.ports.services import EvidenceExporterPort, QuorumEnclavePort
@@ -45,6 +49,26 @@ class SubmitExpenseCommand:
     invoice_ref: str
     purpose: str
     idempotency_key: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ApprovalSeat:
+    """One signature the policy asks for: who may give it, and who did."""
+
+    roles: Tuple[Role, ...]
+    signed_by: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class ApprovalView:
+    """What a given actor may do with an expense, so that clients never re-implement the policy."""
+
+    required_quorum: int
+    seats: Tuple[ApprovalSeat, ...]
+    can_sign: bool
+    code: str
+    reason: str
+    amount_usd: Optional[float]
 
 
 class DisbursementService:
@@ -85,7 +109,9 @@ class DisbursementService:
                 invoice_ref=cmd.invoice_ref,
                 requester_id=actor.id,
             )
-            req_quorum = QuorumCalculator.required_signatures(cmd.amount, cmd.priority, self._config)
+            req_quorum = QuorumCalculator.required_signatures(
+                cmd.amount, cmd.priority, self._config, cmd.currency
+            )
             expense = Expense(
                 id=expense_id,
                 payee=cmd.payee.strip(),
@@ -133,6 +159,9 @@ class DisbursementService:
             if expense is None:
                 raise ExpenseNotFoundError(f"Expense {expense_id} not found.")
 
+            # Re-derive the quorum so records stored under an older, weaker policy cannot slip through
+            expense.required_quorum = self._effective_quorum(expense)
+
             decision = self._pipeline.validate(expense, actor, self._config)
             if not decision.allowed:
                 # Record blocked attempt immutably before raising
@@ -153,7 +182,9 @@ class DisbursementService:
             expense.signatures.append(sig)
             expense.version += 1
 
-            reached = len(expense.signatures) >= expense.required_quorum
+            reached = QuorumComposition.is_satisfied(
+                expense.signatures, expense.required_quorum, self._config
+            )
             if reached:
                 ExpenseStateMachine.assert_transition(expense.status, ExpenseStatus.APPROVED_QUORUM)
                 expense.status = ExpenseStatus.APPROVED_QUORUM
@@ -180,6 +211,47 @@ class DisbursementService:
             )
             uow.commit()
             return expense
+
+    def _effective_quorum(self, expense: Expense) -> int:
+        return max(
+            expense.required_quorum,
+            QuorumCalculator.required_signatures(
+                expense.amount, expense.priority, self._config, expense.currency
+            ),
+        )
+
+    def _seats(self, required_quorum: int, signatures: Sequence[SignatureRecord] = ()) -> Tuple[ApprovalSeat, ...]:
+        seats = QuorumComposition.required_seats(required_quorum, self._config) or (COMMITTEE_ROLES,)
+        return tuple(
+            ApprovalSeat(
+                roles=tuple(r for r in Role if r in seat),
+                signed_by=next((s.signer_name for s in signatures if s.signer_role in seat), None),
+            )
+            for seat in seats
+        )
+
+    def preview_quorum(self, amount: float, currency: str, priority: Priority) -> Tuple[int, Tuple[ApprovalSeat, ...]]:
+        required = QuorumCalculator.required_signatures(amount, priority, self._config, currency)
+        return required, self._seats(required)
+
+    def approval_view(self, expense: Expense, actor: Actor) -> ApprovalView:
+        try:
+            required = self._effective_quorum(expense)
+            amount_usd = round(self._config.to_usd(expense.amount, expense.currency), 2)
+        except UnsupportedCurrencyError as exc:
+            required = expense.required_quorum
+            return ApprovalView(
+                required, self._seats(required, expense.signatures), False, "UNSUPPORTED_CURRENCY", str(exc), None
+            )
+        decision = self._pipeline.validate(replace(expense, required_quorum=required), actor, self._config)
+        return ApprovalView(
+            required_quorum=required,
+            seats=self._seats(required, expense.signatures),
+            can_sign=decision.allowed,
+            code=decision.code,
+            reason=decision.reason,
+            amount_usd=amount_usd,
+        )
 
     def list_expenses(self) -> List[Expense]:
         with self._uow_factory() as uow:

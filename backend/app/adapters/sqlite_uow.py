@@ -20,6 +20,7 @@ from app.domain.models import (
     Role,
     SignatureRecord,
 )
+from app.ports.repositories import ConcurrencyConflictError
 
 
 _SCHEMA_SQL = """
@@ -181,7 +182,7 @@ class _SQLiteExpenseRepo:
             }
             for f in expense.risk_flags
         ])
-        self._conn.execute(
+        cur = self._conn.execute(
             """
             INSERT INTO expenses (
                 id, payee, iban_or_account, amount, currency, category, priority,
@@ -196,6 +197,7 @@ class _SQLiteExpenseRepo:
                 release_token = excluded.release_token,
                 required_quorum = excluded.required_quorum,
                 version = excluded.version
+            WHERE expenses.version = excluded.version - 1
             """,
             (
                 expense.id, expense.payee, expense.iban_or_account, expense.amount,
@@ -206,6 +208,10 @@ class _SQLiteExpenseRepo:
                 expense.idempotency_key, expense.version, expense.created_at,
             ),
         )
+        if cur.rowcount == 0:
+            raise ConcurrencyConflictError(
+                f"Expense {expense.id} was modified by someone else. Reload it and try again."
+            )
 
 
 class _SQLiteAuditLedgerRepo:
@@ -223,6 +229,9 @@ class _SQLiteAuditLedgerRepo:
         verified: bool = True,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> AuditEntry:
+        if not self._conn.in_transaction:
+            # Take the write lock before reading the tail so two writers cannot chain to the same entry
+            self._conn.execute("BEGIN IMMEDIATE")
         cur = self._conn.execute("SELECT seq_id, entry_hash FROM audit_ledger ORDER BY seq_id DESC LIMIT 1")
         last = cur.fetchone()
         next_seq = (last["seq_id"] + 1) if last else 1
@@ -237,6 +246,8 @@ class _SQLiteAuditLedgerRepo:
             expense_id=expense_id,
             details=details,
             prev_hash=prev_hash,
+            actor_name=actor_name,
+            verified=verified,
             metadata=meta,
         )
         self._conn.execute(

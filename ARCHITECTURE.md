@@ -186,6 +186,20 @@ sequenceDiagram
     D->>D: Same fraud rules, quorum and self-approval checks as any request
 ```
 
+**E-invoices skip the model.** `XmlEInvoiceReader` finds UBL or CII data in an `.xml` file or inside a PDF, and the service proposes those values through the same `ToolGateway`, so limits, checks and log are the same. This works with `AGENT_MODE=off`. The rules are in `domain/einvoice.py`:
+
+```mermaid
+flowchart LR
+    F["Uploaded file"] --> X{"E-invoice data?"}
+    X -->|"XML file"| V["Values stated as data"]
+    X -->|"PDF with XML"| V
+    X -->|"no"| M["Model reads it<br/>(if turned on)"]
+    X -->|"PDF with XML"| P["Text of the page"]
+    V --> C["check_e_invoice (no AI)"]
+    P --> C
+    C --> E["Employee checks<br/>what does not match"]
+```
+
 **Local mode (`AGENT_MODE=local`).** Two unrelated readers look at the same page, and code compares them:
 
 ```mermaid

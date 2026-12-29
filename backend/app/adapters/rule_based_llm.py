@@ -24,6 +24,7 @@ def invoice_text(result: ToolResult) -> str:
 class RuleBasedLlm:
     model = "rule-based-baseline"
     reads_pages = False
+    runs_on = "rules"
 
     def __init__(self) -> None:
         self._parser = DeterministicInvoiceParser()

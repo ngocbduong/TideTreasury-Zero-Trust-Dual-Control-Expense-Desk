@@ -56,5 +56,6 @@ Turn = Union[str, LlmStep, ToolResults]
 class LlmPort(Protocol):
     model: str
     reads_pages: bool
+    runs_on: str  # "rules" (no AI), "local" or "cloud"
 
     def next_step(self, system: str, tools: Sequence[ToolSpec], history: Sequence[Turn]) -> LlmStep: ...

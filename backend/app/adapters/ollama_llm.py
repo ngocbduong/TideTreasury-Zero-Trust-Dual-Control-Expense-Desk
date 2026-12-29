@@ -46,6 +46,7 @@ _IBAN_SHAPE = re.compile(r"[A-Z]{2}\d{2}[A-Z0-9]{11,30}")
 
 class OllamaLlm:
     reads_pages = True
+    runs_on = "local"
     model = "paddleocr-vl-1.8+nuextract3"
 
     def __init__(self, client: Optional[httpx.Client] = None) -> None:

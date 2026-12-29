@@ -1,7 +1,7 @@
 import React from "react";
 import { CheckCircleIcon, LockIcon, UsersIcon, XCircleIcon } from "../../icons.jsx";
 import { isOpen } from "../../controllers/useExpenseDesk.js";
-import { formatMoney, openSeats, pendingLabel, seatLabel } from "./approvalLabels.js";
+import { formatMoney, openSeats, pendingLabel, readerLabel, seatLabel } from "./approvalLabels.js";
 
 const STEP_ICONS = { done: CheckCircleIcon, now: UsersIcon, next: LockIcon, stopped: XCircleIcon };
 
@@ -9,7 +9,7 @@ function routeSteps(expense, committee) {
   const open = isOpen(expense);
   const waiting = openSeats(expense, committee);
   const steps = [];
-  if (expense.prepared_by) steps.push({ title: "Invoice read", who: "AI agent", note: "Values checked by code", state: "done" });
+  if (expense.prepared_by) steps.push({ title: "Invoice read", who: readerLabel(expense.prepared_by).who, note: "Values checked by code", state: "done" });
   steps.push({ title: "Submitted", who: expense.requester_name, note: "Requester, cannot sign", state: "done" });
 
   for (const seat of expense.approval.seats) {

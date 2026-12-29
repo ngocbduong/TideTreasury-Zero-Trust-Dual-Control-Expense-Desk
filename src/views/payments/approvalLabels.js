@@ -27,6 +27,13 @@ export function openSeats(expense, committee) {
     }));
 }
 
+/** Who read the invoice. `prepared_by` holds the model name, or a marker when no AI was involved. */
+export function readerLabel(preparedBy) {
+  if (preparedBy.startsWith("e-invoice")) return { who: "E-invoice data", badge: "Filled from an e-invoice" };
+  if (preparedBy.startsWith("rule-based")) return { who: "Fixed rules", badge: "Drafted by fixed rules" };
+  return { who: "AI agent", badge: "Drafted by AI" };
+}
+
 const CLOSED_LABELS = { DISBURSED: "Paid", REJECTED: "Rejected", BLOCKED: "Blocked" };
 
 /** Who the request is waiting for now: the first open seat. */

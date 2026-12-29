@@ -1,6 +1,6 @@
 import React from "react";
 import { CheckCircleIcon, KeyIcon, ShieldAlertIcon, ShieldCheckIcon, XCircleIcon } from "../../icons.jsx";
-import { formatMoney, pendingLabel, seatLabel, tierFor } from "./approvalLabels.js";
+import { readerLabel, formatMoney, pendingLabel, seatLabel, tierFor } from "./approvalLabels.js";
 import { DecisionActions } from "./DecisionActions.jsx";
 import { SignatureEvidence } from "./SignatureEvidence.jsx";
 
@@ -62,7 +62,7 @@ function ExpenseCard({ expense, committee, currentActor, disabled, onOpenRoute, 
             </span>
             <span className={tier.badgeClass}>{tier.label}</span>
             {expense.priority === "EMERGENCY_VIP" && <span className="badge-blocked">VIP mandate</span>}
-            {expense.prepared_by && <span className="badge-pending">Drafted by AI, checked by {expense.requester_name}</span>}
+            {expense.prepared_by && <span className="badge-pending">{readerLabel(expense.prepared_by).badge}, checked by {expense.requester_name}</span>}
           </div>
           <h3 className="expense-payee">{expense.payee}</h3>
           <p className="expense-purpose">{expense.purpose}</p>

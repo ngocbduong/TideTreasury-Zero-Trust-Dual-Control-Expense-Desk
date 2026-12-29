@@ -34,6 +34,25 @@ async function sampleScan() {
   return new File([blob], "sample-invoice-scan.jpg", { type: "image/jpeg" });
 }
 
+/** A made-up PDF whose page and embedded data name different accounts. */
+async function sampleEInvoice() {
+  const name = "tampered-e-invoice.pdf";
+  const response = await fetch(`/samples/${name}`);
+  if (!response.ok) throw new Error("The sample file is missing.");
+  return new File([await response.blob()], name, { type: "application/pdf" });
+}
+
+const MODE_NOTES = {
+  rules: "These are fixed rules without AI, on this computer.",
+  local: "It runs on this computer, so the invoice is not sent anywhere. A page takes about 20 seconds, the first one about a minute more.",
+  cloud: "Use made-up invoices only: the text is sent to the AI provider.",
+};
+
+const SOURCE_NOTES = {
+  XML: "Read from the e-invoice data, without AI.",
+  PDF_WITH_XML: "Read from the data inside this PDF, without AI, and compared with the page.",
+};
+
 const FIELDS = [
   { name: "payee", label: "Payee", maxLength: 120 },
   { name: "iban_or_account", label: "Account", maxLength: 64, minLength: 4, mono: true },
@@ -99,7 +118,7 @@ export function AgentDraftPage({ actorId, notify, onSubmitted }) {
     <>
       <PageHeader
         title="AI invoice draft"
-        description="The agent reads an invoice and fills in the request. You check it and submit it in your name."
+        description="An invoice fills in the request. You check it and submit it in your name."
       />
 
       {error && (
@@ -109,32 +128,38 @@ export function AgentDraftPage({ actorId, notify, onSubmitted }) {
         </div>
       )}
 
-      {status && !status.enabled && (
-        <div className="expense-card empty-state">
-          <h3>The agent is turned off</h3>
-          <p>Start the backend with <span className="mono">AGENT_MODE=local</span> or <span className="mono">baseline</span>, or use New request.</p>
-        </div>
-      )}
-
-      {status?.enabled && !current && (
+      {status && !current && (
         <section className="expense-card">
           <div>
             <label className="form-label" htmlFor="invoice-file">
-              {status.reads_pages ? "Invoice (PDF, scan or photo, up to 5 MB)" : "Invoice (PDF, picture or .txt, up to 5 MB)"}
+              {!status.enabled
+                ? "E-invoice (.xml, or PDF with embedded data, up to 5 MB)"
+                : status.reads_pages
+                  ? "Invoice (e-invoice, PDF, scan or photo, up to 5 MB)"
+                  : "Invoice (e-invoice, PDF, picture or .txt, up to 5 MB)"}
             </label>
             <p className="section-note">
               Limit {formatMoney(status.max_invoice_usd, "USD")} per invoice and {formatMoney(status.max_daily_usd, "USD")} per
-              day. Model: <span className="mono">{status.model}</span>.{" "}
-              {status.reads_pages
-                ? "It runs on this computer, so the invoice is not sent anywhere. A page takes about 20 seconds, the first one about a minute more."
-                : "Use made-up invoices only: the text may be sent to the AI provider."}
+              day. E-invoices (XRechnung, ZUGFeRD, Factur-X) are read as data, without AI.
+            </p>
+            <p className="section-note">
+              {!status.enabled ? (
+                <>
+                  AI reading is off. For scans and other PDF files, start the backend with{" "}
+                  <span className="mono">AGENT_MODE=local</span> or use New request.
+                </>
+              ) : (
+                <>
+                  Other files are read by <span className="mono">{status.model}</span>. {MODE_NOTES[status.runs_on]}
+                </>
+              )}
             </p>
           </div>
           <div className="sign-row">
             <input
               id="invoice-file"
               type="file"
-              accept={status.reads_pages ? ".pdf,.png,.jpg,.jpeg" : ".pdf,.txt,.png,.jpg,.jpeg"}
+              accept={!status.enabled ? ".xml,.pdf" : `.xml,.pdf,.png,.jpg,.jpeg${status.reads_pages ? "" : ",.txt"}`}
               disabled={busy}
               onChange={(e) => {
                 const [file] = e.target.files;
@@ -142,7 +167,11 @@ export function AgentDraftPage({ actorId, notify, onSubmitted }) {
                 if (file) readInvoice(file);
               }}
             />
-            <button
+            <button className="btn btn-secondary" disabled={busy} onClick={() => readInvoice(sampleEInvoice())}>
+              <FileTextIcon className="w-4 h-4" />
+              {busy ? "Reading..." : "Try a tampered e-invoice"}
+            </button>
+            {status.enabled && <button
               className="btn btn-secondary"
               disabled={busy}
               onClick={() =>
@@ -155,7 +184,7 @@ export function AgentDraftPage({ actorId, notify, onSubmitted }) {
             >
               <FileTextIcon className="w-4 h-4" />
               {busy ? "Reading..." : "Try a tampered sample"}
-            </button>
+            </button>}
           </div>
         </section>
       )}
@@ -216,11 +245,13 @@ function DraftReview({ draft, busy, onBack, onConfirm, onDiscard }) {
         <button className="btn btn-secondary" onClick={onBack} disabled={busy}>Back to drafts</button>
       </div>
 
+      {SOURCE_NOTES[draft.source] && <p className="section-note">{SOURCE_NOTES[draft.source]}</p>}
+
       {draft.questions.length > 0 && (
         <div className="notice-amber">
           <ShieldAlertIcon className="w-4 h-4" />
           <div>
-            <strong>The agent asks:</strong>
+            <strong>{SOURCE_NOTES[draft.source] ? "Before you pay:" : "The agent asks:"}</strong>
             {draft.questions.map((q) => <div key={q}>{q}</div>)}
           </div>
         </div>
@@ -228,7 +259,9 @@ function DraftReview({ draft, busy, onBack, onConfirm, onDiscard }) {
 
       <div className="draft-columns">
         <div>
-          <h4 className="form-label">Text read from the invoice</h4>
+          <h4 className="form-label">
+            {draft.source === "XML" ? "Data in the e-invoice" : draft.source === "PDF_WITH_XML" ? "Text on the page" : "Text read from the invoice"}
+          </h4>
           <InvoiceText text={draft.invoice_text} usedLines={usedLines} />
         </div>
 
@@ -256,7 +289,7 @@ function DraftReview({ draft, busy, onBack, onConfirm, onDiscard }) {
           ))}
 
           <div className="form-group">
-            <label className="form-label" htmlFor="draft-purpose">Purpose (written by AI, edit as needed)</label>
+            <label className="form-label" htmlFor="draft-purpose">Purpose (edit as needed)</label>
             <textarea id="draft-purpose" className="form-textarea" rows="2" maxLength={500} value={values.purpose} onChange={set("purpose")} />
           </div>
 
@@ -284,8 +317,8 @@ function DraftReview({ draft, busy, onBack, onConfirm, onDiscard }) {
         <details className="crypto-details">
           <summary>How this draft was made</summary>
           <dl>
-            <dt>Model and prompt</dt>
-            <dd>{draft.model} · {draft.run.prompt_version}</dd>
+            <dt>{SOURCE_NOTES[draft.source] ? "Read by" : "Model and prompt"}</dt>
+            <dd>{draft.model}{!SOURCE_NOTES[draft.source] && ` · ${draft.run.prompt_version}`}</dd>
             <dt>Time, tokens and cost</dt>
             <dd>
               {(draft.run.duration_ms / 1000).toFixed(1)} s · {draft.run.input_tokens} in · {draft.run.output_tokens} out ·{" "}

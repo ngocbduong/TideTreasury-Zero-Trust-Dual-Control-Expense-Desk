@@ -31,6 +31,7 @@ class FakeLlm:
 
     model = "fake-model"
     reads_pages = False
+    runs_on = "rules"
 
     def __init__(self, *turns):
         self.turns = list(turns)

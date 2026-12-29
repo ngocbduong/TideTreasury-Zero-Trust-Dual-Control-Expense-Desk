@@ -103,6 +103,7 @@ class EvidenceStatus(str, Enum):
     CONFLICT = "CONFLICT"  # the second reader found a different value
     NOT_IN_DOCUMENT = "NOT_IN_DOCUMENT"
     AMBIGUOUS = "AMBIGUOUS"  # the document gives more than one possible value
+    DATA_MISMATCH = "DATA_MISMATCH"  # the page and the data inside an e-invoice disagree
     ACCOUNT_CHANGED = "ACCOUNT_CHANGED"  # differs from the account this payee was paid on before
     MISSING = "MISSING"
 
@@ -139,6 +140,7 @@ class ExpenseDraft:
     questions: List[str] = field(default_factory=list)
     status: DraftStatus = DraftStatus.OPEN
     expense_id: Optional[str] = None
+    source: str = "AI"  # see DraftSource; drafts saved before e-invoices have no such field
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
 
@@ -167,12 +169,12 @@ _IBAN_RE = re.compile(r"\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]{4}){2,7}(?: ?[A-Z0-9]{1,3})
 _FINAL_TOTAL_RE = re.compile(
     # OCR often drops the spaces between words, so they are optional
     r"(?:grand\s*total|total\s*due|amount\s*due|invoice\s*total|balance\s*due|balance\s*to\s*pay"
-    r"|gesamtbetrag|gesamtsumme|rechnungsbetrag|endbetrag|zahlbetrag|zu\s*zahlen"
-    r"|total\s*ttc|(?:net|total|montant)\s*[àa]\s*payer|montant\s*(?:ttc|d[ûu])"
+    r"|gesamtbetrag(?!\s*der)|gesamtsumme|rechnungsbetrag|endbetrag|zahlbetrag|zu\s*zahlen"
+    r"|total\s*ttc|(?:net|total|montant|solde|reste)\s*[àa]\s*payer|montant\s*(?:ttc|d[ûu])"
     # Letters state the total in a sentence
     r"|please\s*(?:transfer|pay|remit)|[üu]berweisen\s*sie|veuillez\s*(?:virer|r[ée]gler|payer|verser))"
     # Cents are required, so that the digits of an account after "please pay to" are not taken for a sum
-    r"[^\d\n]{0,20}(\d{1,3}(?:[.,'\s]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?!\d)",
+    r"[^\d\n]{0,20}(\d{1,3}(?:[.,'\s]\d{3})+[.,]\d{2}|\d+[.,]\d{2})(?![.,]?\d)",  # not a date such as 24.01.2026
     re.IGNORECASE,
 )
 _IBAN_LENGTHS = {"AT": 20, "BE": 16, "CH": 21, "DE": 22, "DK": 18, "ES": 24, "FI": 18, "FR": 27, "GB": 22, "IE": 22,
@@ -214,7 +216,8 @@ def find_accounts(text: str) -> List[str]:
         by_length = candidate[:_IBAN_LENGTHS.get(candidate[:2], len(candidate))]
         if len(by_length) >= 15 and iban_is_valid(by_length):
             candidate = by_length
-        if candidate not in found:
+        # Shorter ones are other numbers, such as a French VAT ID
+        if len(candidate) >= 15 and candidate not in found:
             found.append(candidate)
     # Accounts glued to the words around them, or wrapped onto the next line. Length and checksum tell where they end.
     lines = [_squash(line) for line in text.splitlines()]
@@ -223,6 +226,7 @@ def find_accounts(text: str) -> List[str]:
             candidate = glued[start.start():start.start() + _IBAN_LENGTHS.get(start.group(1), 0)]
             if (
                 len(candidate) == _IBAN_LENGTHS.get(start.group(1))
+                and candidate.isascii()
                 and candidate.isalnum()
                 and iban_is_valid(candidate)
                 and candidate not in found
@@ -258,6 +262,11 @@ def _line_of(text: str, field_name: str, value: Any) -> Optional[int]:
             hit = _squash(value) in _squash(line)
         if hit:
             return number
+    if field_name == "payee" and _words(value):  # a long name can continue on the next line
+        lines = [_words(line) for line in text.splitlines()]
+        for number, (first, second) in enumerate(zip(lines, lines[1:]), start=1):
+            if f" {_words(value)} " in f" {first} {second} ":
+                return number
     if field_name == "iban_or_account":
         lines = [_squash(line) for line in text.splitlines()]
         for number, (first, second) in enumerate(zip(lines, lines[1:]), start=1):
@@ -367,6 +376,7 @@ class DraftReconciler:
 # A plain CONFLICT is often the weaker second reader being wrong, so it informs without adding a signature
 _SEVERITY = {
     EvidenceStatus.ACCOUNT_CHANGED: "HIGH",
+    EvidenceStatus.DATA_MISMATCH: "HIGH",
     EvidenceStatus.NOT_IN_DOCUMENT: "HIGH",
     EvidenceStatus.CONFLICT: "MEDIUM",
     EvidenceStatus.AMBIGUOUS: "MEDIUM",
@@ -381,7 +391,7 @@ def flags_for_approvers(evidence: List[FieldEvidence]) -> Tuple[RiskFlag, ...]:
             severity=_SEVERITY.get(item.status, "LOW"),
             message=(
                 f"Invoice check, {item.field.replace('_', ' ')}: {item.note}"
-                + (f" Other value: {item.other_value}." if item.other_value else "")
+                + (f"{'' if item.note.endswith(':') else ' Other value:'} {item.other_value}." if item.other_value else "")
             ),
             compliance_ref="Human oversight of AI drafts",
         )

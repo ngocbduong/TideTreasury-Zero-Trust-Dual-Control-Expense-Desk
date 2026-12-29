@@ -21,6 +21,7 @@ _PRICES: Dict[str, Tuple[float, float]] = {
 
 class AnthropicLlm:
     reads_pages = False  # only the text is sent
+    runs_on = "cloud"
 
     def __init__(self, model: str = DEFAULT_MODEL, client: Optional[anthropic.Anthropic] = None) -> None:
         self.model = model

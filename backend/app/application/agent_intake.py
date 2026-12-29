@@ -1,5 +1,7 @@
 """Runs the invoice agent and turns a reviewed draft into a normal payment request.
 
+E-invoices carry their values as data, so they skip the model and work with the AI turned off.
+
 AI prepares, code decides, people sign: the request is submitted in the employee's name through
 DisbursementService, so every existing control applies, self-approval included.
 """
@@ -7,6 +9,7 @@ DisbursementService, so every existing control applies, self-approval included.
 from __future__ import annotations
 
 import hashlib
+import json
 import time
 import uuid
 from datetime import datetime, timezone
@@ -25,10 +28,11 @@ from app.domain.agent import (
     contradicting_lines,
     flags_for_approvers,
 )
+from app.domain.einvoice import MODEL_PREFIX, DraftSource, EInvoice, check_e_invoice
 from app.domain.models import Actor, Expense, PolicyConfig, Priority, Role
-from app.ports.llm import LlmError, LlmPort, ToolResults, Turn
+from app.ports.llm import LlmError, LlmPort, LlmStep, ToolCall, ToolResults, ToolSpec, Turn
 from app.ports.repositories import UnitOfWork
-from app.ports.services import DocumentTextPort
+from app.ports.services import DocumentTextPort, EInvoicePort
 
 PROMPT_VERSION = "intake-1"
 SYSTEM_PROMPT = """\
@@ -65,6 +69,29 @@ class DraftReviewError(ValueError):
     """The draft cannot be confirmed as sent."""
 
 
+class _StatedValues:
+    """Takes the place of the model for an e-invoice, so that the same limits, checks and log apply."""
+
+    reads_pages = False
+    runs_on = "rules"
+
+    def __init__(self, invoice: EInvoice) -> None:
+        self._invoice = invoice
+        self.model = f"{MODEL_PREFIX}-{invoice.syntax.lower()}"
+
+    def next_step(self, system: str, tools: Sequence[ToolSpec], history: Sequence[Turn]) -> LlmStep:
+        last = history[-1]
+        if isinstance(last, ToolResults):  # create_draft ends the run, unless it was refused
+            raise LlmError(json.loads(last.results[0].content)["message"])
+        draft = {
+            **self._invoice.values,
+            "category": "Operations",
+            "purpose": "Payment of the attached invoice.",
+            "questions": list(self._invoice.questions),
+        }
+        return LlmStep([ToolCall("draft", "create_draft", draft)])
+
+
 class AgentIntakeService:
     def __init__(
         self,
@@ -72,6 +99,7 @@ class AgentIntakeService:
         uow_factory: Callable[[], UnitOfWork],
         disbursement: DisbursementService,
         documents: DocumentTextPort,
+        e_invoices: EInvoicePort,
         config: PolicyConfig,
         llm: Optional[LlmPort] = None,
         limits: MandateLimits = MandateLimits(),
@@ -79,6 +107,7 @@ class AgentIntakeService:
         self._uow_factory = uow_factory
         self._disbursement = disbursement
         self._documents = documents
+        self._e_invoices = e_invoices
         self._config = config
         self._llm = llm
         self._reconciler = DraftReconciler()
@@ -89,31 +118,42 @@ class AgentIntakeService:
         return self._llm is not None and self._llm.reads_pages
 
     @property
+    def runs_on(self) -> Optional[str]:
+        """"rules", "local" or "cloud"; None when the agent is off."""
+        return self._llm.runs_on if self._llm else None
+
+    @property
     def model(self) -> Optional[str]:
         return self._llm.model if self._llm else None
 
     # ── Running the agent ───────────────────────────────────────────────
 
     def prepare_draft(self, filename: str, raw: bytes, owner: Actor) -> Tuple[ExpenseDraft, AgentRun]:
-        if self._llm is None:
-            raise AgentDisabledError("The AI agent is turned off. Use the manual form.")
         if owner.role in {Role.SYSADMIN, Role.AGENT}:
             raise GovernanceViolationError(
                 "ROLE_NOT_PERMITTED", f"{owner.name} may not use the invoice agent.", "ITGC-UAM"
             )
-        text, _ = self._documents.extract_text(filename, raw)
+        e_invoice = self._e_invoices.read(filename, raw)
+        llm = _StatedValues(e_invoice) if e_invoice else self._llm
+        if llm is None:
+            raise AgentDisabledError("This is not an e-invoice, and the AI agent is turned off. Use the manual form.")
+        if e_invoice and not e_invoice.embedded:
+            text = e_invoice.text
+        else:
+            text, _ = self._documents.extract_text(filename, raw)
         if not text.strip():
             raise AgentRunError("No readable text in this file. Use the manual form.")
         if len(text) > MAX_INVOICE_CHARS:
             raise AgentRunError("This document is too long for a single invoice. Use the manual form.")
 
-        pages = self._documents.page_images(filename, raw) if self._llm.reads_pages else ()
-        document = InvoiceDocument(filename, hashlib.sha256(raw).hexdigest(), text, pages)
+        pages = self._documents.page_images(filename, raw) if llm.reads_pages else ()
+        source = e_invoice.source if e_invoice else DraftSource.AI
+        document = InvoiceDocument(filename, hashlib.sha256(raw).hexdigest(), text, pages, source)
         run = AgentRun(
             id=f"RUN-{uuid.uuid4().hex[:8].upper()}",
             owner_id=owner.id,
-            model=self._llm.model,
-            prompt_version=PROMPT_VERSION,
+            model=llm.model,
+            prompt_version="none" if e_invoice else PROMPT_VERSION,
         )
         mandate = AgentMandate.issue(owner.id, self.limits)
         gateway = ToolGateway(
@@ -129,7 +169,7 @@ class AgentIntakeService:
 
         started = time.monotonic()
         try:
-            self._loop(gateway, run, mandate)
+            self._loop(llm, gateway, run, mandate)
             run.status = "DRAFTED"
         except LlmError as exc:
             run.status, run.error = "FAILED", str(exc)
@@ -142,13 +182,13 @@ class AgentIntakeService:
             self._finish(run, owner)
         return gateway.draft, run
 
-    def _loop(self, gateway: ToolGateway, run: AgentRun, mandate: AgentMandate) -> None:
+    def _loop(self, llm: LlmPort, gateway: ToolGateway, run: AgentRun, mandate: AgentMandate) -> None:
         history: List[Turn] = ["Prepare a draft for the invoice of this run."]
         for _ in range(self.limits.max_model_turns):
             if datetime.now(timezone.utc) >= mandate.expires_at:
                 raise LlmError("The agent ran out of time.")
             turn_started = time.monotonic()
-            step = self._llm.next_step(SYSTEM_PROMPT, TOOL_SPECS, history)
+            step = llm.next_step(SYSTEM_PROMPT, TOOL_SPECS, history)
             run.steps.append({
                 "model": step.served_by or run.model,
                 "ms": int((time.monotonic() - turn_started) * 1000),
@@ -231,9 +271,13 @@ class AgentIntakeService:
             if unreviewed:
                 raise DraftReviewError(f"Check these fields against the invoice first: {', '.join(unreviewed)}.")
             # Checked again on the final values: approvers must see what the employee overrode
-            final_check = self._reconciler.check(
-                values, draft.invoice_text, known_accounts_for(uow, values["payee"])
-            )
+            known = known_accounts_for(uow, values["payee"])
+            if draft.source == DraftSource.AI:
+                final_check = self._reconciler.check(values, draft.invoice_text, known)
+            else:
+                final_check = check_e_invoice(
+                    self._reconciler, values, draft.values, draft.invoice_text, draft.source, known
+                )
 
         # The draft id is the idempotency key, so a retry after a crash cannot create a second payment
         expense = self._disbursement.submit(

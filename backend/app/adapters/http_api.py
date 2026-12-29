@@ -23,6 +23,7 @@ from app.adapters.auth_tidecloak import (
 )
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.file_ingestion import FileIngestionError, extract_csv_and_hash
+from app.adapters.einvoice_xml import XmlEInvoiceReader
 from app.adapters.ocr_adapter import LocalOcrAdapter, OcrExtractionError
 from app.adapters.signatures import EcdsaSignatureVerifier, SignatureServiceUnavailableError
 from app.adapters.tidecloak_identity import TideCloakIdentityVerifier
@@ -53,6 +54,7 @@ from app.application.services import (
 from app.application.signing_keys import SigningKeyNotFoundError, SigningKeyService
 from app.domain.agent import ExpenseDraft
 from app.domain.csv_input import AuditInputError
+from app.domain.einvoice import EInvoiceError
 from app.domain.fraud_rules import FraudScreeningEngine
 from app.domain.models import COMMITTEE_ROLES, Actor, Expense, PolicyConfig, Priority, Role, UnsupportedCurrencyError
 from app.ports.llm import LlmPort
@@ -278,6 +280,7 @@ class AppContainer:
             uow_factory=self.uow_factory,
             disbursement=self.disbursement_svc,
             documents=LocalOcrAdapter(),
+            e_invoices=XmlEInvoiceReader(),
             config=self.config,
             llm=llm,
         )
@@ -369,6 +372,7 @@ def create_app(db_path: str | Path | None = None, llm: Optional[LlmPort] = None)
     app.add_exception_handler(AgentRunError, _error_handler(502))
     app.add_exception_handler(AgentDisabledError, _error_handler(503))
     app.add_exception_handler(OcrExtractionError, _error_handler(422))
+    app.add_exception_handler(EInvoiceError, _error_handler(422))
     app.add_exception_handler(SignatureServiceUnavailableError, _error_handler(503))
     app.add_exception_handler(InvalidPublicKeyError, _error_handler(422))
     app.add_exception_handler(SigningKeyNotFoundError, _error_handler(404))
@@ -479,6 +483,7 @@ def create_app(db_path: str | Path | None = None, llm: Optional[LlmPort] = None)
             "enabled": container.agent_svc.model is not None,
             "model": container.agent_svc.model,
             "reads_pages": container.agent_svc.reads_pages,
+            "runs_on": container.agent_svc.runs_on,
             "max_invoice_usd": limits.max_invoice_usd,
             "max_daily_usd": limits.max_daily_usd,
         }

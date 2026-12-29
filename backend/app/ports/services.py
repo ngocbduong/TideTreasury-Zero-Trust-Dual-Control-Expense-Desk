@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Optional, Protocol, Sequence, Tuple
 
+from app.domain.einvoice import EInvoice
 from app.domain.models import Actor, AuditEntry, Expense
 
 
@@ -32,6 +33,12 @@ class DocumentTextPort(Protocol):
 
     def page_images(self, filename: str, raw_bytes: bytes) -> Tuple[bytes, ...]:
         """The pages as JPEG, for a model that looks at them. Empty for plain text."""
+        ...
+
+
+class EInvoicePort(Protocol):
+    def read(self, filename: str, raw: bytes) -> Optional[EInvoice]:
+        """The invoice stated as data in this file, or None when the file only has pages or text."""
         ...
 
 

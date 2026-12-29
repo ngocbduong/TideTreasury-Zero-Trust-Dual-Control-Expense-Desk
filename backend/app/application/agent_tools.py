@@ -21,7 +21,9 @@ from app.domain.agent import (
     DraftReconciler,
     DraftStatus,
     ExpenseDraft,
+    FieldEvidence,
 )
+from app.domain.einvoice import DraftSource, check_e_invoice
 from app.domain.models import Actor, ExpenseStatus, PolicyConfig, Priority, Role
 from app.domain.policies import QuorumCalculator
 from app.ports.llm import ToolCall, ToolResult, ToolSpec
@@ -123,6 +125,7 @@ class InvoiceDocument:
     sha256: str
     text: str
     pages: Tuple[bytes, ...] = ()  # only for a model that reads pictures
+    source: str = DraftSource.AI
 
 
 class ToolDenied(Exception):
@@ -276,13 +279,18 @@ class ToolGateway:
             invoice_text=self._document.text,
             model=self._run.model,
             values=values,
-            evidence=self._reconciler.check(
-                values, self._document.text, known_accounts_for(uow, values["payee"])
-            ),
+            evidence=self._check(values, known_accounts_for(uow, values["payee"])),
             questions=args.questions,
+            source=self._document.source,
         )
         uow.agent.save_draft(self.draft)
         return {"draft_id": self.draft.id, "status": "waiting for the employee"}
+
+    def _check(self, values: Dict[str, Any], known_accounts: frozenset[str]) -> List[FieldEvidence]:
+        document = self._document
+        if document.source == DraftSource.AI:
+            return self._reconciler.check(values, document.text, known_accounts)
+        return check_e_invoice(self._reconciler, values, values, document.text, document.source, known_accounts)
 
     def _drafted_today_usd(self, uow: UnitOfWork) -> float:
         today = datetime.now(timezone.utc).date().isoformat()

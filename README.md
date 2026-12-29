@@ -16,6 +16,23 @@
 | First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first. |
 | Payment | **None.** "Disbursed" only means that the approval rules were met. |
 
+## E-invoices: read as data, no AI
+
+Germany and France are moving business invoices to structured formats. These files already state the payee, account and amount as data, so TideTreasury reads them with plain code: no model, no graphics card, no internet, and it works with the AI turned off.
+
+| Format | File | What is checked |
+|---|---|---|
+| XRechnung, Peppol BIS (UBL or CII) | `.xml` | The data itself, the IBAN checksum, the total, and accounts paid before |
+| ZUGFeRD 2, Factur-X | `.pdf` with embedded XML | All of that, **and the data against the printed page** |
+
+**Why the comparison matters:** a ZUGFeRD or Factur-X file holds the same invoice twice. People read the page, software reads the data. If someone changes only the data, the page still looks right while the money goes elsewhere. TideTreasury shows the difference, blocks submission until the employee checks it, and gives approvers a HIGH warning. Try it with **AI invoice draft → Try a tampered e-invoice**.
+
+It also asks before paying a direct debit, a corrected invoice or a payee other than the seller, and refuses credit notes, XML with a DTD, and files that state a value twice.
+
+Tested with public examples: 74 XRechnung files from [KoSIT](https://github.com/itplr-kosit/xrechnung-testsuite) and 24 PDF files from the [ZUGFeRD corpus](https://github.com/ZUGFeRD/corpus). KoSIT publishes 34 of its invoices in both UBL and CII: 31 gave the same values in both, and the other 3 were refused in both because nothing is due. The first run also found three mistakes in the existing text checks, such as a French VAT number taken for an account. They are fixed and tested.
+
+**Limits:** it reads the five payment fields and does not validate the whole file against EN 16931. It does not check digital signatures, does not read ZUGFeRD 1.0 data, and uses the PDF's text layer as "the page", so hidden text in a PDF could mislead it.
+
 ## Local OCR: invoices stay on the accountant's computer
 
 Invoices contain bank accounts, prices and names. The recommended mode therefore uses **no cloud service**: small open models read the invoice on the same computer that runs the app. There is no API key to steal, no fee per page, and it works without internet once installed.
@@ -39,7 +56,7 @@ flowchart LR
 
 **Computer:** measured on a PC with a 4 GB graphics card (GTX 1650) and 16 GB of memory: about 16 seconds per invoice, plus about a minute to load the models after a start. It needs about 5 GB of disk space. A computer without a graphics card was not tested and will be slower. `AGENT_MODE=baseline` needs no graphics card: RapidOCR reads a page in about a second on the processor, but rules alone fill in fewer fields.
 
-**Documents:** scans, photos and PDF files up to 5 MB and 3 pages, in English, German or French.
+**Documents:** scans, photos and PDF files without e-invoice data, up to 5 MB and 3 pages, in English, German or French.
 
 ### Install
 
@@ -215,7 +232,7 @@ docker compose up --build -d
   2. `python scripts/tidecloak/setup.py local` creates a local realm and test accounts, and writes their passwords to `.env`
   3. `scripts\demo.cmd login`
 
-### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (194 Tests)
+### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (227 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt

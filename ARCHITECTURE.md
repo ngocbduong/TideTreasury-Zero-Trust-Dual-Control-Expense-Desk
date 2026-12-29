@@ -44,8 +44,8 @@ flowchart TD
         UI --> HOOK --> API
     end
 
-    subgraph BE["Backend Container — FastAPI Composition Root (http_api.py)"]
-        ROUTES["HTTP / Multipart REST Endpoints & Swagger UI"]
+    subgraph BE["Backend Container — FastAPI (main.py, wired in container.py)"]
+        ROUTES["adapters/http: payments, agent, audit"]
 
         subgraph APP["Application Layer (Orchestration & Atomic UoW)"]
             DSVC["DisbursementService + ApprovalPipeline"]

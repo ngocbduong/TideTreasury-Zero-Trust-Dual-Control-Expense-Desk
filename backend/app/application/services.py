@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Callable, Dict, List, NoReturn, Optional, Sequence, Tuple
 
-from app.application.pipeline import ApprovalPipeline, ApprovalPipelineResult
+from app.application.pipeline import ApprovalPipeline
 from app.domain.fraud_rules import FraudScreeningEngine
 from app.domain.ledger import ChainVerificationResult, compute_expense_digest, entry_payload, verify_chain
 from app.domain.models import (
@@ -114,6 +114,13 @@ class DisbursementService:
         self._config = config
 
     def submit(self, cmd: SubmitExpenseCommand, actor: Actor) -> Expense:
+        with self._uow_factory() as uow:
+            expense = self.submit_within(uow, cmd, actor)
+            uow.commit()
+            return expense
+
+    def submit_within(self, uow: UnitOfWork, cmd: SubmitExpenseCommand, actor: Actor) -> Expense:
+        """For a caller that saves something else in the same transaction. The caller commits."""
         if cmd.amount <= 0:
             raise ValueError("Disbursement amount must be strictly positive.")
         if actor.role == Role.AGENT:
@@ -122,70 +129,68 @@ class DisbursementService:
                 "AGENT_CANNOT_SUBMIT", "An AI agent may only prepare drafts.", "ITGC-SoD"
             )
 
-        with self._uow_factory() as uow:
-            recent = uow.expenses_read.list_all()
-            expense_id = f"EXP-{uuid.uuid4().hex[:8].upper()}"
-            req_quorum = QuorumCalculator.required_signatures(
-                cmd.amount, cmd.priority, self._config, cmd.currency
-            )
-            expense = Expense(
-                id=expense_id,
-                payee=cmd.payee.strip(),
-                iban_or_account=cmd.iban_or_account.strip().upper(),
-                amount=round(float(cmd.amount), 2),
-                currency=cmd.currency.strip().upper(),
-                category=cmd.category.strip(),
-                priority=cmd.priority,
-                invoice_ref=cmd.invoice_ref.strip(),
-                purpose=cmd.purpose.strip(),
-                requester_id=actor.id,
-                requester_name=actor.name,
-                digest_hash="",
-                required_quorum=req_quorum,
-                idempotency_key=cmd.idempotency_key,
-                prepared_by=cmd.prepared_by,
-                invoice_sha256=cmd.invoice_sha256,
-            )
-            expense.digest_hash = compute_expense_digest(expense)
+        recent = uow.expenses_read.list_all()
+        expense_id = f"EXP-{uuid.uuid4().hex[:8].upper()}"
+        req_quorum = QuorumCalculator.required_signatures(
+            cmd.amount, cmd.priority, self._config, cmd.currency
+        )
+        expense = Expense(
+            id=expense_id,
+            payee=cmd.payee.strip(),
+            iban_or_account=cmd.iban_or_account.strip().upper(),
+            amount=round(float(cmd.amount), 2),
+            currency=cmd.currency.strip().upper(),
+            category=cmd.category.strip(),
+            priority=cmd.priority,
+            invoice_ref=cmd.invoice_ref.strip(),
+            purpose=cmd.purpose.strip(),
+            requester_id=actor.id,
+            requester_name=actor.name,
+            digest_hash="",
+            required_quorum=req_quorum,
+            idempotency_key=cmd.idempotency_key,
+            prepared_by=cmd.prepared_by,
+            invoice_sha256=cmd.invoice_sha256,
+        )
+        expense.digest_hash = compute_expense_digest(expense)
 
-            # Replaying the same request returns the first one; reusing its key for another is an error
-            if cmd.idempotency_key:
-                existing = uow.expenses_read.get_by_idempotency_key(cmd.idempotency_key)
-                if existing is not None:
-                    # Recomputed, because older rows store a digest that covers fewer fields
-                    if compute_expense_digest(existing) != expense.digest_hash:
-                        raise IdempotencyConflictError(
-                            "This Idempotency-Key was already used for a different request."
-                        )
-                    return existing
+        # Replaying the same request returns the first one; reusing its key for another is an error
+        if cmd.idempotency_key:
+            existing = uow.expenses_read.get_by_idempotency_key(cmd.idempotency_key)
+            if existing is not None:
+                # Recomputed, because older rows store a digest that covers fewer fields
+                if compute_expense_digest(existing) != expense.digest_hash:
+                    raise IdempotencyConflictError(
+                        "This Idempotency-Key was already used for a different request."
+                    )
+                return existing
 
-            flags = [*cmd.review_flags, *self._fraud.screen(expense, recent, self._config)]
-            expense.risk_flags = flags
-            if any(f.severity in {"HIGH", "CRITICAL"} for f in flags):
-                ExpenseStateMachine.assert_transition(expense.status, ExpenseStatus.FLAGGED_FOR_COMPLIANCE)
-                expense.status = ExpenseStatus.FLAGGED_FOR_COMPLIANCE
-                # Escalate quorum automatically when split-transaction / duplicate invoice is flagged
-                expense.required_quorum = max(expense.required_quorum, self._config.standard_quorum)
+        flags = [*cmd.review_flags, *self._fraud.screen(expense, recent, self._config)]
+        expense.risk_flags = flags
+        if any(f.severity in {"HIGH", "CRITICAL"} for f in flags):
+            ExpenseStateMachine.assert_transition(expense.status, ExpenseStatus.FLAGGED_FOR_COMPLIANCE)
+            expense.status = ExpenseStatus.FLAGGED_FOR_COMPLIANCE
+            # Escalate quorum automatically when split-transaction / duplicate invoice is flagged
+            expense.required_quorum = max(expense.required_quorum, self._config.standard_quorum)
 
-            uow.expenses_write.save(expense)
-            uow.audit_ledger.append(
-                actor_id=actor.id,
-                actor_name=actor.name,
-                action="PROPOSE_DISBURSEMENT",
-                expense_id=expense.id,
-                details=(
-                    f"Submitted {expense.id} for {expense.currency} {expense.amount:,.2f} to {expense.payee}. "
-                    f"Required quorum: {expense.required_quorum}/4. Risk flags: {len(flags)}."
-                ),
-                verified=True,
-                metadata={
-                    "risk_rules": [f.rule_id for f in flags],
-                    "digest_hash": expense.digest_hash,
-                    **({"prepared_by": expense.prepared_by} if expense.prepared_by else {}),
-                },
-            )
-            uow.commit()
-            return expense
+        uow.expenses_write.save(expense)
+        uow.audit_ledger.append(
+            actor_id=actor.id,
+            actor_name=actor.name,
+            action="PROPOSE_DISBURSEMENT",
+            expense_id=expense.id,
+            details=(
+                f"Submitted {expense.id} for {expense.currency} {expense.amount:,.2f} to {expense.payee}. "
+                f"Required quorum: {expense.required_quorum}/4. Risk flags: {len(flags)}."
+            ),
+            verified=True,
+            metadata={
+                "risk_rules": [f.rule_id for f in flags],
+                "digest_hash": expense.digest_hash,
+                **({"prepared_by": expense.prepared_by} if expense.prepared_by else {}),
+            },
+        )
+        return expense
 
     def sign(self, expense_id: str, actor: Actor, signature: Optional[str] = None) -> Expense:
         """Accepts a signature made in the approver's browser. The server only checks it."""
@@ -306,7 +311,7 @@ class DisbursementService:
             return expense
 
     @staticmethod
-    def _block(uow: UnitOfWork, expense: Expense, actor: Actor, decision: PolicyDecision | ApprovalPipelineResult) -> NoReturn:
+    def _block(uow: UnitOfWork, expense: Expense, actor: Actor, decision: PolicyDecision) -> NoReturn:
         """Record the refused attempt immutably, then raise."""
         uow.audit_ledger.append(
             actor_id=actor.id,

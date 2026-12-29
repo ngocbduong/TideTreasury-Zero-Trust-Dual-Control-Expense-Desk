@@ -1,9 +1,10 @@
 """Tests for Step 4: Local Zero-LLM OCR Document Vouching Engine (ISA 500)."""
 
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
+from app.main import create_app
 
 
 def _client(tmp_path: Path) -> TestClient:

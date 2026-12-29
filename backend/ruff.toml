@@ -1,0 +1,12 @@
+# ruff check .    (from backend/)
+line-length = 160
+
+[lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["B905"]  # zip() without strict
+
+[lint.isort]
+known-first-party = ["app", "evals", "signing"]
+
+[lint.flake8-bugbear]
+extend-immutable-calls = ["app.domain.agent.MandateLimits"]  # frozen

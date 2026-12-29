@@ -16,8 +16,9 @@ from typing import Any, Dict
 
 import jwt
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS, AuthenticationError
+from app.adapters.demo_identity import DEFAULT_ACTORS
 from app.domain.models import Actor
+from app.ports.services import AuthenticationError
 
 PROOF_MAX_AGE_SECONDS = 120
 CLOCK_SKEW_SECONDS = 30

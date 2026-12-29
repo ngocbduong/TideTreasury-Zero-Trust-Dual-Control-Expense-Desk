@@ -1,5 +1,5 @@
 import React from "react";
-import { SAMPLE_SAP_JOURNAL_CSV } from "../../controllers/useAuditScanner.js";
+import { SAMPLE_SAP_JOURNAL_CSV } from "../../models/auditSamples.js";
 
 /** One upload feeds both the anomaly and the sampling page. */
 export function LedgerInput({ scanner }) {

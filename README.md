@@ -175,7 +175,7 @@ flowchart LR
   │   Audit +                            │                 SoD & Stage-Gate Policies, Fraud Rules)
   │   Security)                          ├── ports/       (typing.Protocol interfaces — DIP / ISP)
   │                                      ├── application/ (Chain of Responsibility + Atomic UoW Services)
-  │                                      └── adapters/    (Append-Only SQLite/PG Repo, Circuit Breaker,
+  │                                      └── adapters/    (Append-Only SQLite Repo, Circuit Breaker,   
   │                                                        JSON/CSV Audit Evidence Exporters)
   │                                      ▼
   └──────────────────────────────▶ [Append-Only Database]
@@ -183,7 +183,8 @@ flowchart LR
 ```
 
 ### Engineering Quality & Design Patterns
-* **SOLID & Cohesion/Coupling:** Core `domain/` has **zero** imports from FastAPI, SQLite, or TideCloak; all infrastructure adapters implement segregated `typing.Protocol` ports and are wired in a single Composition Root (`http_api.py:AppContainer`).
+* **ACID:** One unit of work is one SQLite transaction. *Atomic:* a payment, its draft and its log entry are saved together or not at all. *Consistent:* constraints, a unique idempotency key and triggers that forbid changing the log. *Isolated:* the write lock is taken before reading, so two copies of one invoice sent at once cannot both pass the duplicate check. *Durable:* SQLite's default full sync. `tests/test_transactions.py` tests the atomic and isolated parts. The price is one transaction at a time, which suits a single office, not a large server.
+* **SOLID & Cohesion/Coupling:** Core `domain/` has **zero** imports from FastAPI, SQLite, or TideCloak; all infrastructure adapters implement segregated `typing.Protocol` ports and are wired in a single Composition Root (`app/container.py`). `tests/test_architecture.py` fails when an inner layer imports an outer one.
 * **Design Patterns:** **Strategy** (`FraudRule`, `ApprovalPolicy`), **Chain of Responsibility** (`ApprovalPipeline`), **State Machine** (`ExpenseStateMachine`), **Repository + Unit of Work** (`SQLiteUnitOfWork`), **Adapter + Fail-Closed Circuit Breaker** (`EcdsaSignatureVerifier`).
 * **6 Quality Attributes:** Maintainability (clean hexagonal separation), Extensibility (open/closed rule & exporter registries), Scalability (stateless API + optimistic version locking), Security (server-side actor resolution, Fail-Closed signature check, Idempotency-Key, DB-level immutability triggers), Resilience (Circuit Breaker + atomic UoW rollback), Performance (indexed `(iban_or_account, created_at)` fraud lookups).
 
@@ -232,7 +233,7 @@ docker compose up --build -d
   2. `python scripts/tidecloak/setup.py local` creates a local realm and test accounts, and writes their passwords to `.env`
   3. `scripts\demo.cmd login`
 
-### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (227 Tests)
+### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (233 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt

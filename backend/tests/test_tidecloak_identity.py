@@ -14,8 +14,8 @@ from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
 from app.adapters.tidecloak_identity import jwk_thumbprint
+from app.main import create_app
 
 ORIGIN = "http://localhost:5174"
 REALM = ed25519.Ed25519PrivateKey.generate()

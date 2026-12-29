@@ -10,11 +10,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS
-from app.adapters.http_api import create_app
 from app.domain.ledger import compute_expense_digest
 from app.domain.models import Expense, Priority
 from app.domain.signing import approval_message
+from app.main import create_app
 from signing import KEYS, auth, enrol, public_key, raw_signature, sign
 
 

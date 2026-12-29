@@ -82,29 +82,29 @@ class ErpScannerService:
         entries = parse_journal_entries_csv(csv_text)
         raw_findings = self._jet.scan(entries)
 
+        patterns = self.list_expected_patterns()
+        findings, triage, trivial_filtered, suppressed = build_risk_triage_queue(
+            entries,
+            raw_findings,
+            performance_materiality=performance_materiality,
+            clearly_trivial=clearly_trivial,
+            expected_patterns=patterns,
+        )
+        report = ScanReport(
+            scan_type="ERP_JOURNAL_ENTRY_TESTING",
+            records_analyzed=len(entries),
+            findings_count=len(findings),
+            critical_count=sum(1 for f in findings if f.severity == "CRITICAL"),
+            high_count=sum(1 for f in findings if f.severity == "HIGH"),
+            input_sha256=digest,
+            findings=findings,
+            risk_triage=triage,
+            trivial_filtered_count=trivial_filtered,
+            suppressed_count=suppressed,
+            performance_materiality=round(performance_materiality, 2),
+            clearly_trivial=round(clearly_trivial, 2),
+        )
         with self._uow_factory() as uow:
-            patterns = uow.expected_patterns.list_all()
-            findings, triage, trivial_filtered, suppressed = build_risk_triage_queue(
-                entries,
-                raw_findings,
-                performance_materiality=performance_materiality,
-                clearly_trivial=clearly_trivial,
-                expected_patterns=patterns,
-            )
-            report = ScanReport(
-                scan_type="ERP_JOURNAL_ENTRY_TESTING",
-                records_analyzed=len(entries),
-                findings_count=len(findings),
-                critical_count=sum(1 for f in findings if f.severity == "CRITICAL"),
-                high_count=sum(1 for f in findings if f.severity == "HIGH"),
-                input_sha256=digest,
-                findings=findings,
-                risk_triage=triage,
-                trivial_filtered_count=trivial_filtered,
-                suppressed_count=suppressed,
-                performance_materiality=round(performance_materiality, 2),
-                clearly_trivial=round(clearly_trivial, 2),
-            )
             uow.audit_ledger.append(
                 actor_id=actor.id,
                 actor_name=actor.name,

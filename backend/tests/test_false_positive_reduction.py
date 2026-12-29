@@ -1,9 +1,10 @@
 """Tests for Step 2: False Positive Reduction (FTD Benford 10-99, Co-Occurrence Graph, 0-100 Risk Score, Expected Patterns)."""
 
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
+from app.main import create_app
 
 
 def _client(tmp_path: Path) -> TestClient:

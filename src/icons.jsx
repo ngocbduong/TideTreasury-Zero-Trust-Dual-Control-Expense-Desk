@@ -72,24 +72,6 @@ export function LockIcon({ className = "w-5 h-5", size = 20, style, ...props }) 
   );
 }
 
-export function UnlockIcon({ className = "w-5 h-5", size = 20, style, ...props }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      className={className}
-      style={{ display: "inline-block", verticalAlign: "middle", flexShrink: 0, ...style }}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth="2"
-      {...props}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M8 11V7a4 4 0 118 0m-4 8v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2z" />
-    </svg>
-  );
-}
-
 export function CheckCircleIcon({ className = "w-5 h-5", size = 20, style, ...props }) {
   return (
     <svg
@@ -230,24 +212,6 @@ export function PlusIcon({ className = "w-5 h-5", size = 20, style, ...props }) 
       {...props}
     >
       <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-    </svg>
-  );
-}
-
-export function RefreshCwIcon({ className = "w-5 h-5", size = 20, style, ...props }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      className={className}
-      style={{ display: "inline-block", verticalAlign: "middle", flexShrink: 0, ...style }}
-      fill="none"
-      viewBox="0 0 24 24"
-      stroke="currentColor"
-      strokeWidth="2"
-      {...props}
-    >
-      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
     </svg>
   );
 }

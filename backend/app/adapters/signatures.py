@@ -12,11 +12,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 from cryptography.hazmat.primitives.serialization import load_der_public_key
 
-from app.ports.services import InvalidPublicKeyError
-
-
-class SignatureServiceUnavailableError(RuntimeError):
-    """Signatures cannot be checked right now, so nothing is approved."""
+from app.ports.services import InvalidPublicKeyError, SignatureServiceUnavailableError
 
 
 class CircuitBreaker:

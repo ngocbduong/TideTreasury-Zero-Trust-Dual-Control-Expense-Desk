@@ -8,11 +8,12 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.adapters.http_api import create_app, llm_from_environment
 from app.adapters.ocr_adapter import MODEL_PAGE_SIDE, LocalOcrAdapter, OcrExtractionError
 from app.adapters.ollama_llm import PICKER, READER, OllamaLlm
+from app.container import llm_from_environment
 from app.domain.agent import DraftReconciler, find_accounts, find_final_totals
 from app.domain.vouching import DeterministicInvoiceParser
+from app.main import create_app
 from evals.scans import scan
 
 GERMAN = """Hartmann & Söhne AG

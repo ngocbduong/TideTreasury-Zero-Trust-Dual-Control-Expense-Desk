@@ -3,9 +3,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
 from app.domain.agent import find_accounts, find_final_totals
-from evals.e_invoices import IBAN, OTHER_IBAN, PAGE, cii, pdf, ubl
+from app.main import create_app
+from evals.e_invoices import IBAN, OTHER_IBAN, cii, pdf, ubl
 
 ALICE = {"Authorization": "Bearer token-alice"}
 

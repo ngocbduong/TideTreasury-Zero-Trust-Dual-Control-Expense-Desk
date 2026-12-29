@@ -5,7 +5,7 @@ Pure Python, zero external framework dependencies, 100% deterministic & explaina
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence
 
 from .csv_input import AuditInputError, parse_amount, read_csv_rows

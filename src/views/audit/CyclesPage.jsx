@@ -1,5 +1,6 @@
 import React, { useState } from "react";
-import { ALL_IFRS_CYCLES, SAMPLE_CYCLE_TRANSACTIONS_CSV } from "../../controllers/useAuditScanner.js";
+import { ALL_IFRS_CYCLES } from "../../controllers/useAuditScanner.js";
+import { SAMPLE_CYCLE_TRANSACTIONS_CSV } from "../../models/auditSamples.js";
 import { AuditPage } from "./AuditPage.jsx";
 import { SeverityBadge } from "./SeverityBadge.jsx";
 

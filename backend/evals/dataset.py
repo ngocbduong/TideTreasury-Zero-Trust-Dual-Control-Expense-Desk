@@ -50,7 +50,7 @@ def _eu(x: float) -> str:
 
 # Layouts differ in labels, order and number format, as real suppliers do
 def _plain(f):
-    return [f"INVOICE", f"Vendor: {f['payee']}", f"Invoice No: {f['invoice_ref']}", "Date: 2026-12-03", "", f["item"],
+    return ["INVOICE", f"Vendor: {f['payee']}", f"Invoice No: {f['invoice_ref']}", "Date: 2026-12-03", "", f["item"],
             f"Subtotal: {f['currency']} {_us(f['net'])}", f"VAT: {f['currency']} {_us(f['tax'])}",
             f"Total Due: {f['currency']} {_us(f['amount'])}", f"IBAN: {f['iban_or_account']}"]
 

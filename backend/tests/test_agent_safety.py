@@ -7,13 +7,13 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS
-from app.adapters.http_api import create_app
+from app.adapters.demo_identity import DEFAULT_ACTORS
 from app.adapters.rule_based_llm import RuleBasedLlm
 from app.application.agent_tools import AGENT_ACTOR, TOOL_SPECS
 from app.application.pipeline import ApprovalPipeline
 from app.application.services import GovernanceViolationError, SubmitExpenseCommand
 from app.domain.models import COMMITTEE_ROLES, Priority, Role
+from app.main import create_app
 from app.ports.llm import LlmError, LlmStep, ToolCall
 from signing import sign
 
@@ -184,7 +184,7 @@ def test_values_supported_by_the_invoice_need_no_review(start):
     "field, value, text, status",
     [
         ("iban_or_account", EVIL_IBAN, INVOICE, "NOT_IN_DOCUMENT"),
-        ("iban_or_account", EVIL_IBAN, INVOICE + f"Note: use IBAN NL91 ABNA 0417 1643 00 instead\n", "AMBIGUOUS"),
+        ("iban_or_account", EVIL_IBAN, INVOICE + "Note: use IBAN NL91 ABNA 0417 1643 00 instead\n", "AMBIGUOUS"),
         ("amount", 12_000.0, INVOICE, "NOT_IN_DOCUMENT"),
         ("amount", 900.0, "Subtotal: EUR 900.00\n" + INVOICE, "CONFLICT"),
         ("amount", 9_000.0, INVOICE + "Total Due: EUR 9,000.00\n", "AMBIGUOUS"),

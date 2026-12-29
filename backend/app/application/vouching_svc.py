@@ -6,7 +6,6 @@ import hashlib
 from dataclasses import replace
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from app.adapters.ocr_adapter import LocalOcrAdapter
 from app.domain.models import Actor
 from app.domain.vouching import (
     BatchVouchingSummary,
@@ -18,6 +17,7 @@ from app.domain.vouching import (
     synthetic_boxes_from_text,
 )
 from app.ports.repositories import UnitOfWork
+from app.ports.services import DocumentBoxesPort
 
 
 class VouchingService:
@@ -26,11 +26,11 @@ class VouchingService:
     def __init__(
         self,
         uow_factory: Callable[[], UnitOfWork],
-        ocr_adapter: LocalOcrAdapter | None = None,
+        documents: DocumentBoxesPort,
         engine: DocumentVouchingEngine | None = None,
     ) -> None:
         self._uow_factory = uow_factory
-        self._ocr = ocr_adapter or LocalOcrAdapter()
+        self._documents = documents
         self._engine = engine or DocumentVouchingEngine()
 
     def vouch_document(
@@ -52,7 +52,7 @@ class VouchingService:
             digest = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()
         else:
             digest = hashlib.sha256(raw_bytes).hexdigest()
-            raw_text, boxes, engine_name = self._ocr.extract_with_boxes(filename, raw_bytes)
+            raw_text, boxes, engine_name = self._documents.extract_with_boxes(filename, raw_bytes)
 
         report = self._engine.vouch(
             raw_text=raw_text,
@@ -100,7 +100,7 @@ class VouchingService:
         parsed_docs: List[Tuple[str, str, str, List[OcrTextBox], str]] = []
         for fname, raw_bytes in documents:
             digest = hashlib.sha256(raw_bytes).hexdigest()
-            raw_text, boxes, engine_name = self._ocr.extract_with_boxes(fname, raw_bytes)
+            raw_text, boxes, engine_name = self._documents.extract_with_boxes(fname, raw_bytes)
             parsed_docs.append((fname, digest, raw_text, boxes, engine_name))
 
         used_indices: set[int] = set()

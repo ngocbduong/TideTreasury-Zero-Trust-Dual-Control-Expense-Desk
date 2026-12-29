@@ -1,10 +1,10 @@
 """Tests for Full-IFRS 12-Cycle Audit & Assertions Substantive Testing Engine (ISA 330 / IFRS)."""
 
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
-
+from app.main import create_app
 
 SAMPLE_CSV = (Path(__file__).resolve().parent.parent / "samples" / "cycle_transactions_sample.csv").read_text(
     encoding="utf-8"

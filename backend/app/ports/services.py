@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Optional, Protocol, Sequence, Tuple
+from typing import List, Optional, Protocol, Sequence, Tuple
 
 from app.domain.einvoice import EInvoice
 from app.domain.models import Actor, AuditEntry, Expense
+from app.domain.vouching import OcrTextBox
+
+
+class AuthenticationError(PermissionError):
+    """The credentials are missing, invalid or unknown."""
 
 
 class IdentityVerifierPort(Protocol):
@@ -18,6 +23,10 @@ class IdentityVerifierPort(Protocol):
 
 class InvalidPublicKeyError(ValueError):
     pass
+
+
+class SignatureServiceUnavailableError(RuntimeError):
+    """Signatures cannot be checked right now, so nothing is approved."""
 
 
 class SignatureVerifierPort(Protocol):
@@ -33,6 +42,12 @@ class DocumentTextPort(Protocol):
 
     def page_images(self, filename: str, raw_bytes: bytes) -> Tuple[bytes, ...]:
         """The pages as JPEG, for a model that looks at them. Empty for plain text."""
+        ...
+
+
+class DocumentBoxesPort(Protocol):
+    def extract_with_boxes(self, filename: str, raw_bytes: bytes) -> Tuple[str, List[OcrTextBox], str]:
+        """Returns the text, where each piece stands on the page, and the name of the engine."""
         ...
 
 

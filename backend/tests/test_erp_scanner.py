@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
+from app.main import create_app
 
 SAMPLES = Path(__file__).resolve().parent.parent / "samples"
 

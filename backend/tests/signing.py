@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS
+from app.adapters.demo_identity import DEFAULT_ACTORS
 from app.domain.signing import approval_message, enrolment_message
 
 KEYS = {who.removeprefix("token-"): ec.generate_private_key(ec.SECP256R1()) for who in DEFAULT_ACTORS}

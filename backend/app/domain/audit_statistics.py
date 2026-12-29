@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Dict, List, Sequence, Tuple
 
 from app.domain.erp_scanner import JournalEntryRow
@@ -78,7 +78,6 @@ class MonetaryUnitSampler:
         target = start
         for e in positive:
             amt = abs(e.amount)
-            prev_cum = cumulative
             cumulative += amt
             while target <= cumulative + 1e-9:
                 if e.doc_number not in seen_docs:

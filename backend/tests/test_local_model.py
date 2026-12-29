@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from app.adapters.http_api import create_app
+from app.adapters.http_api import create_app, llm_from_environment
 from app.adapters.ocr_adapter import MODEL_PAGE_SIDE, LocalOcrAdapter, OcrExtractionError
 from app.adapters.ollama_llm import PICKER, READER, OllamaLlm
 from app.domain.agent import DraftReconciler, find_accounts, find_final_totals
@@ -192,3 +192,10 @@ def test_an_account_after_please_pay_is_not_read_as_a_total():
 
 def test_two_accounts_on_neighbouring_lines_stay_two():
     assert find_accounts(f"IBAN: {IBAN}\nPay to NL91 ABNA 0417 1643 00") == [IBAN, "NL91ABNA0417164300"]
+
+
+def test_cloud_ai_needs_a_second_switch(monkeypatch):
+    monkeypatch.setenv("AGENT_MODE", "anthropic")
+    monkeypatch.delenv("ALLOW_CLOUD_AI", raising=False)
+    with pytest.raises(ValueError, match="ALLOW_CLOUD_AI"):
+        llm_from_environment()

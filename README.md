@@ -16,6 +16,46 @@
 | First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first. |
 | Payment | **None.** "Disbursed" only means that the approval rules were met. |
 
+## Local OCR: invoices stay on the accountant's computer
+
+Invoices contain bank accounts, prices and names. The recommended mode therefore uses **no cloud service**: small open models read the invoice on the same computer that runs the app. There is no API key to steal, no fee per page, and it works without internet once installed.
+
+```mermaid
+flowchart LR
+    F["Scan, photo or PDF"] --> P["PaddleOCR-VL-1.8<br/>page to text"]
+    P --> N["NuExtract3<br/>picks five values"]
+    F --> R["RapidOCR or PDF text<br/>independent reading"]
+    N --> C["Code compares both"]
+    R --> C
+    C --> E["Employee checks<br/>what does not match"]
+    E --> S["CFO and CCO sign"]
+```
+
+| Part | Job | Size | License |
+|---|---|---|---|
+| [PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8) | Reads the page | 1.8 GB | Apache 2.0 |
+| [NuExtract3](https://huggingface.co/numind/NuExtract3) (4-bit, text part) | Picks payee, account, amount, currency and invoice number | 2.8 GB | Apache 2.0 |
+| [RapidOCR](https://github.com/RapidAI/RapidOCR) | Reads the page a second time, for the checks | in the Python package | Apache 2.0 |
+
+**Computer:** measured on a PC with a 4 GB graphics card (GTX 1650) and 16 GB of memory: about 16 seconds per invoice, plus about a minute to load the models after a start. It needs about 5 GB of disk space. A computer without a graphics card was not tested and will be slower. `AGENT_MODE=baseline` needs no graphics card: RapidOCR reads a page in about a second on the processor, but rules alone fill in fewer fields.
+
+**Documents:** scans, photos and PDF files up to 5 MB and 3 pages, in English, German or French.
+
+### Install
+
+1. Install [Ollama](https://ollama.com). To store the models on another drive, set `OLLAMA_MODELS` first.
+2. Run `scripts\get_local_models.cmd` once. This is the only step that needs the internet.
+3. Start `scripts\demo.cmd` and open **AI invoice draft**. The script uses the local models when they are installed.
+
+### How the data stays private
+
+* **Fixed address.** The app sends pages only to `127.0.0.1`. The address and the two model names are constants in the code, so a changed setting cannot redirect invoices to another server or to one of Ollama's cloud models. System proxies are ignored.
+* **Cloud AI needs two switches**, and both are off.
+* **No outside content in the interface.** Fonts are part of the build. The exception is the developer page `/docs`, which loads Swagger from a CDN and does not show invoices.
+* **Less to leak.** The audit log stores hashes of what the model received and returned, not the invoice text.
+
+This lowers the risk but does not remove it. Drafts, including the invoice text, are stored **unencrypted** in the SQLite file, so the computer needs disk encryption, updates and its own login. Use `AUTH_MODE=tidecloak` for real sign-in: the default demo identities have no passwords.
+
 ## AI Invoice Agent: AI prepares, code decides, people sign
 
 An optional agent reads a supplier invoice and prepares a payment request. It is built on the assumption that **the model can be fully hijacked** by text inside an invoice.
@@ -64,15 +104,11 @@ Mapped to the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/ai
 ### Turn it on
 
 ```bash
-AGENT_MODE=baseline   # no AI, no network: for demos
-AGENT_MODE=local      # two small models on this computer: free, offline, reads scans and photos
-AGENT_MODE=anthropic  # Claude; optional AGENT_MODEL, default claude-opus-5-6
-ant auth login        # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+AGENT_MODE=local      # recommended: two small models on this computer
+AGENT_MODE=baseline   # rules only, no AI model: for demos and weaker computers
 ```
 
-With `anthropic`, the invoice text is sent to the provider: **use made-up invoices only.**
-
-`local` needs [Ollama](https://ollama.com) and `scripts\get_local_models.cmd`, which downloads 4.6 GB (set `OLLAMA_MODELS` first to store it on another drive). It uses about 3 GB of graphics memory, and the first invoice can wait a minute while the models load. PaddleOCR-VL turns the page into text and NuExtract3 picks the values. A second, unrelated engine (RapidOCR) reads the same page, and the checks compare the two. The models do not choose tools themselves: the adapter makes the calls, under the same mandate.
+There is also a cloud mode for experiments with made-up invoices. It is off, and `AGENT_MODE=anthropic` alone does not start it: `ALLOW_CLOUD_AI=yes` must be set as well, because it sends the invoice text to a provider.
 
 ---
 
@@ -179,7 +215,7 @@ docker compose up --build -d
   2. `python scripts/tidecloak/setup.py local` creates a local realm and test accounts, and writes their passwords to `.env`
   3. `scripts\demo.cmd login`
 
-### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (193 Tests)
+### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (194 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt

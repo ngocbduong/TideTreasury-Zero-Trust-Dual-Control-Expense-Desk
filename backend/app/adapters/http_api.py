@@ -220,6 +220,11 @@ def llm_from_environment() -> Optional[LlmPort]:
         threading.Thread(target=llm.warm_up, daemon=True).start()
         return llm
     if mode == "anthropic":
+        if os.environ.get("ALLOW_CLOUD_AI", "").strip().lower() != "yes":
+            raise ValueError(
+                "AGENT_MODE=anthropic sends invoice text to a cloud service. Use AGENT_MODE=local, "
+                "or set ALLOW_CLOUD_AI=yes as well if the invoices are made up."
+            )
         # Imported here so that the app runs without the SDK when the agent is off
         from app.adapters.anthropic_llm import DEFAULT_MODEL, AnthropicLlm
 

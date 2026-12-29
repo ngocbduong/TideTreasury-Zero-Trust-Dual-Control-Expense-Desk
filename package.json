@@ -10,6 +10,8 @@
     "test": "node --test src/services/signing.test.js"
   },
   "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^6.0.1",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.1",
     "@tidecloak/js": "^0.14.50",
     "@tidecloak/react": "^0.14.50",
     "react": "^19.1.0",

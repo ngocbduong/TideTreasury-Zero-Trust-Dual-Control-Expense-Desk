@@ -27,12 +27,14 @@ services:
   backend:
     build: ./backend
     ports:
-      - "8000:8000"
+      # This computer only: the demo identities have no passwords
+      - "127.0.0.1:8000:8000"
     environment:
       TIDETREASURY_DB: /data/tidetreasury.db
       # The local mode needs Ollama on the same machine, so it does not work in this container.
       # off, baseline (no AI) or anthropic (sends invoice text to the API: made-up invoices only)
       AGENT_MODE: ${AGENT_MODE:-off}
+      ALLOW_CLOUD_AI: ${ALLOW_CLOUD_AI:-no}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - treasury_data:/data

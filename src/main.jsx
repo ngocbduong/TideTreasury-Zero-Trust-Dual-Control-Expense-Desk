@@ -1,3 +1,6 @@
+// Fonts are part of the build, so opening the app contacts no other server
+import "@fontsource-variable/plus-jakarta-sans";
+import "@fontsource-variable/jetbrains-mono";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App.jsx";

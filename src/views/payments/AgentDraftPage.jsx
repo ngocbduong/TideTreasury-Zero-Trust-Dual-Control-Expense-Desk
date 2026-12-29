@@ -112,8 +112,7 @@ export function AgentDraftPage({ actorId, notify, onSubmitted }) {
       {status && !status.enabled && (
         <div className="expense-card empty-state">
           <h3>The agent is turned off</h3>
-          <p>Start the backend with <span className="mono">AGENT_MODE=local</span>, <span className="mono">baseline</span> or{" "}
-            <span className="mono">anthropic</span>, or use New request.</p>
+          <p>Start the backend with <span className="mono">AGENT_MODE=local</span> or <span className="mono">baseline</span>, or use New request.</p>
         </div>
       )}
 

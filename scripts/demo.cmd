@@ -10,8 +10,10 @@ if not exist backend\.venv\Scripts\python.exe (
   exit /b 1
 )
 set AGENT_MODE=baseline
-where ollama >nul 2>nul && ollama list 2>nul | findstr /b "nuextract3-text" >nul && set AGENT_MODE=local
+rem No pipe here: this command may start Ollama in the background, which would keep the pipe open forever
+where ollama >nul 2>nul && ollama show nuextract3-text >nul 2>nul && set AGENT_MODE=local
 echo Invoice agent: %AGENT_MODE%
+if "%AGENT_MODE%"=="local" echo The models load in the background. The first scan can take two minutes; e-invoices work at once.
 set TIDETREASURY_DB=demo.db
 if /i "%~1"=="login" (
   set AUTH_MODE=tidecloak
@@ -25,4 +27,11 @@ if /i "%~1"=="login" (
 )
 set PYTHONPATH=.
 start "TideTreasury API" /d backend cmd /k .venv\Scripts\python -m uvicorn app.adapters.http_api:app --port 8000
+echo Waiting for the backend...
+curl -s -o nul --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/api/health
+if errorlevel 1 (
+  echo The backend did not start. See the "TideTreasury API" window.
+  pause
+  exit /b 1
+)
 npm run dev -- --open

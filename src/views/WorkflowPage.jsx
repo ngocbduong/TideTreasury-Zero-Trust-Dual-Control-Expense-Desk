@@ -20,7 +20,8 @@ const NODE = { width: 150, height: 96 };
 
 // x, y are node centres in the 1120 x 900 drawing. `page` is the screen a click opens.
 const NODES = [
-  { id: "request", x: 105, y: 150, label: "Create request", icon: PlusIcon, page: "payments_new", tone: "teal" },
+  { id: "request", x: 105, y: 112, label: "Create request", icon: PlusIcon, page: "payments_new", tone: "teal" },
+  { id: "draft", x: 105, y: 222, label: "AI invoice draft", icon: FileTextIcon, page: "payments_draft", tone: "blue" },
   { id: "paid", x: 1005, y: 150, label: "Paid", icon: DollarSignIcon, page: "payments_desk", tone: "green" },
 
   { id: "planning", x: 105, y: 480, label: "Planning", step: 1, icon: ActivityIcon, page: "audit_planning", tone: "blue" },
@@ -45,7 +46,8 @@ const LANES = [
 
 // Solid: the next step. Dashed: written to or read from the audit trail.
 const FLOWS = [
-  "M180 150 H232",
+  "M180 112 C215 112 200 150 232 150",
+  "M180 222 C215 222 200 150 232 150",
   "M345 118 C375 90 375 75 408 75",
   "M368 150 H408",
   "M345 182 C375 210 375 225 408 225",
@@ -128,9 +130,9 @@ function SigningRoute({ route, onNavigate }) {
   const { y, amount, signers } = route;
   return (
     <Clickable
-      label={`${amount}: ${signers.join(" and ")} must sign. Open Approvals`}
+      label={`${amount}: ${signers.join(" and ")} must sign. Open Approval matrix`}
       className="tone-amber"
-      onActivate={() => onNavigate("payments_desk")}
+      onActivate={() => onNavigate("payments_matrix")}
     >
       <rect className="map-box" x="410" y={y - 34} width="378" height="68" rx="14" />
       <text className="map-amount" x="424" y={y + 5}>{amount}</text>

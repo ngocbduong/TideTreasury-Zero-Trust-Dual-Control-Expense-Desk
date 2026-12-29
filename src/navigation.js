@@ -1,6 +1,6 @@
 // The workflow map and the three areas of the app. Page ids are the values of `activePage`.
 
-import { ActivityIcon, BugIcon, FileTextIcon, PlusIcon, ShieldCheckIcon, UsersIcon } from "./icons.jsx";
+import { ActivityIcon, BugIcon, FileTextIcon, KeyIcon, PlusIcon, ShieldCheckIcon, UsersIcon } from "./icons.jsx";
 
 export const NAV_SECTIONS = [
   {
@@ -11,7 +11,9 @@ export const NAV_SECTIONS = [
     title: "Payments",
     pages: [
       { id: "payments_desk", label: "Approvals", icon: ActivityIcon },
+      { id: "payments_matrix", label: "Approval matrix", icon: KeyIcon },
       { id: "payments_new", label: "New request", icon: PlusIcon },
+      { id: "payments_draft", label: "AI invoice draft", icon: FileTextIcon },
     ],
   },
   {

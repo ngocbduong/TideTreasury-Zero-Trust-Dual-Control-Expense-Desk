@@ -171,6 +171,9 @@ export function VouchingPage({ audit }) {
                     <SeverityBadge level="WARNING" label="Low OCR Confidence (<85%)" />
                   )}
                 </div>
+                {vouchingReport.ocr_engine !== "local-rapidocr-onnx" && (
+                  <p className="section-note">Box positions are approximate: this reader returns text without coordinates.</p>
+                )}
                 <div
                   style={{
                     position: "relative",

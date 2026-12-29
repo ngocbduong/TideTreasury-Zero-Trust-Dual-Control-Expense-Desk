@@ -4,10 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import actors from "../models/actors.json";
 import demoExpenses from "../models/demoExpenses.json";
 import { treasuryApi } from "../services/treasuryApi.js";
+import { signPayment } from "../services/signing.js";
 import { runExploitScenario } from "./exploitScenarios.js";
 
 const ALL_ACTORS = [...actors.committee, ...actors.operators, actors.rogueActor];
 const OPEN_STATUSES = new Set(["PENDING_REVIEW", "FLAGGED_FOR_COMPLIANCE", "APPROVED_QUORUM"]);
+export const isOpen = (expense) => OPEN_STATUSES.has(expense.status);
 
 function toRequest({ payee, iban, amount, category, priority, invoiceRef, purpose }) {
   return {
@@ -25,7 +27,7 @@ function toRequest({ payee, iban, amount, category, priority, invoiceRef, purpos
 function summarize(expenses) {
   const totalUsd = (items) => items.reduce((sum, e) => sum + (e.approval.amount_usd ?? 0), 0);
   const disbursed = expenses.filter((e) => e.status === "DISBURSED");
-  const pending = expenses.filter((e) => OPEN_STATUSES.has(e.status));
+  const pending = expenses.filter((e) => isOpen(e));
   return {
     totalDisbursed: totalUsd(disbursed),
     disbursedCount: disbursed.length,
@@ -35,9 +37,11 @@ function summarize(expenses) {
   };
 }
 
-export function useExpenseDesk() {
-  const [currentActorId, setCurrentActorId] = useState(actors.committee[0].id);
+/** `signedInId` is set with TideCloak: the person is then fixed until they sign out. */
+export function useExpenseDesk(signedInId) {
+  const [currentActorId, setCurrentActorId] = useState(signedInId ?? actors.committee[0].id);
   const [activePage, setActivePage] = useState("workflow");
+  const [selectedExpenseId, setSelectedExpenseId] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [ledger, setLedger] = useState(null);
   const [integrity, setIntegrity] = useState(null);
@@ -82,6 +86,12 @@ export function useExpenseDesk() {
     refresh();
   }, [refresh, activePage]);
 
+  /** Shows where one request is and who signs next. */
+  function openRoute(expenseId) {
+    setSelectedExpenseId(expenseId);
+    setActivePage("payments_matrix");
+  }
+
   const notifyTimer = useRef(null);
   function notify(type, message) {
     clearTimeout(notifyTimer.current);
@@ -114,18 +124,24 @@ export function useExpenseDesk() {
       const created = await treasuryApi.submitExpense(request, lastSubmission.current.key, currentActorId);
       lastSubmission.current = { body: null, key: null };
       notify("success", `${created.id} submitted. ${created.approval.required_quorum} signature(s) required.`);
-      setActivePage("payments_desk");
+      openRoute(created.id);
     });
 
   const signExpense = (expense) =>
     perform(async () => {
-      const updated = await treasuryApi.signExpense(expense.id, currentActorId);
+      const updated = await signPayment(expense, currentActor);
       notify(
         "success",
         updated.status === "DISBURSED"
           ? `${updated.id} has all its signatures and was disbursed.`
           : `Signature recorded (${updated.signatures.length} of ${updated.approval.required_quorum}).`
       );
+    });
+
+  const rejectExpense = (expense, reason) =>
+    perform(async () => {
+      await treasuryApi.rejectExpense(expense.id, reason, currentActorId);
+      notify("success", `${expense.id} was rejected.`);
     });
 
   const loadDemoExpenses = () =>
@@ -164,9 +180,11 @@ export function useExpenseDesk() {
     loadError,
     activePage,
     setActivePage,
+    selectedExpenseId,
+    setSelectedExpenseId,
     notification,
     exploitResults,
     metrics: summarize(expenses),
-    actions: { refresh, createExpense, signExpense, loadDemoExpenses, runExploit, exportEvidence, previewQuorum },
+    actions: { refresh, openRoute, createExpense, signExpense, rejectExpense, loadDemoExpenses, notify, runExploit, exportEvidence, previewQuorum },
   };
 }

@@ -1,18 +1,6 @@
 // Headless API Client for TideTreasury v2.0 FastAPI Backend (zero React/UI coupling)
 
-const ACTOR_TOKENS = {
-  "approver-ceo": "token-ceo",
-  "approver-cfo": "token-cfo",
-  "approver-cco": "token-cco",
-  "approver-auditor": "token-auditor",
-  "requester-alice": "token-alice",
-  "requester-james": "token-james",
-  "admin-rogue": "token-rogue",
-};
-
-export function resolveBearerToken(actorId) {
-  return ACTOR_TOKENS[actorId] ?? "";
-}
+import { authorizedFetch } from "./session.js";
 
 export class ApiError extends Error {
   constructor(message, status, code) {
@@ -22,12 +10,14 @@ export class ApiError extends Error {
   }
 }
 
-async function send(path, options) {
+/** Without an `actorId` the request is anonymous. */
+async function send(path, options = {}) {
   let resp;
   try {
-    resp = await fetch(path, options);
-  } catch {
-    throw new ApiError("Cannot reach the backend. Start it on port 8000.", 0);
+    resp = await (options.actorId ? authorizedFetch(path, options) : fetch(path, options));
+  } catch (err) {
+    const offline = err instanceof TypeError; // what fetch throws when nothing answers
+    throw new ApiError(offline ? "Cannot reach the backend. Start it on port 8000." : err.message, 0);
   }
   if (resp.ok) return resp;
 
@@ -45,8 +35,8 @@ async function send(path, options) {
 async function apiRequest(path, { method = "GET", actorId = "approver-auditor", body, headers = {} } = {}) {
   const resp = await send(path, {
     method,
+    actorId,
     headers: {
-      Authorization: `Bearer ${resolveBearerToken(actorId)}`,
       ...(body !== undefined && { "Content-Type": "application/json" }),
       ...headers,
     },
@@ -58,13 +48,14 @@ async function apiRequest(path, { method = "GET", actorId = "approver-auditor", 
 async function apiUpload(path, formData, actorId = "approver-auditor") {
   const resp = await send(path, {
     method: "POST",
-    headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },
+    actorId,
     body: formData,
   });
   return resp.json();
 }
 
 export const treasuryApi = {
+  me: () => apiRequest("/api/me"),
   health: () => send("/api/health").then((resp) => resp.json()),
   listExpenses: (actorId) => apiRequest("/api/expenses", { actorId }),
   submitExpense: (expense, idempotencyKey, actorId) =>
@@ -74,8 +65,29 @@ export const treasuryApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: expense,
     }),
-  signExpense: (expenseId, actorId) =>
-    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/sign`, { method: "POST", actorId }),
+  signExpense: (expenseId, signature, actorId) =>
+    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/sign`, { method: "POST", actorId, body: { signature } }),
+  listSigningKeys: (actorId) => apiRequest("/api/signing-keys", { actorId }),
+  enrolSigningKey: (publicKey, proof, actorId) =>
+    apiRequest("/api/signing-keys", { method: "POST", actorId, body: { public_key: publicKey, proof } }),
+  revokeSigningKey: (keyId, actorId) =>
+    apiRequest(`/api/signing-keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST", actorId }),
+  listLedgerPayloads: (actorId) => apiRequest("/api/audit/payloads", { actorId }),
+  rejectExpense: (expenseId, reason, actorId) =>
+    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/reject`, { method: "POST", actorId, body: { reason } }),
+  sourceInvoice: (expenseId, actorId) => apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/invoice`, { actorId }),
+  agentStatus: (actorId) => apiRequest("/api/agent/status", { actorId }),
+  listDrafts: (actorId) => apiRequest("/api/agent/drafts", { actorId }),
+  createDraft: (file, actorId) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    return apiUpload("/api/agent/drafts", fd, actorId);
+  },
+  confirmDraft: (draftId, body, actorId) =>
+    apiRequest(`/api/agent/drafts/${encodeURIComponent(draftId)}/confirm`, { method: "POST", actorId, body }),
+  discardDraft: (draftId, actorId) =>
+    apiRequest(`/api/agent/drafts/${encodeURIComponent(draftId)}/discard`, { method: "POST", actorId }),
+  approvalMatrix: (actorId) => apiRequest("/api/policy/matrix", { actorId }),
   previewQuorum: (amount, priority, actorId) =>
     apiRequest(`/api/policy/quorum?${new URLSearchParams({ amount, priority })}`, { actorId }),
   listLedger: (actorId) => apiRequest("/api/audit/ledger", { actorId }),
@@ -182,9 +194,7 @@ export const treasuryApi = {
     return apiUpload("/api/vouching/batch", fd, actorId);
   },
   downloadEvidence: async (fmt, actorId) => {
-    const resp = await send(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, {
-      headers: { Authorization: `Bearer ${resolveBearerToken(actorId)}` },
-    });
+    const resp = await send(`/api/audit/export?fmt=${encodeURIComponent(fmt)}`, { actorId });
     const blob = await resp.blob();
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

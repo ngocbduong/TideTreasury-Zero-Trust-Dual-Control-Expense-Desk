@@ -1319,3 +1319,323 @@ code, pre {
 .legend-line.dashed {
   border-top-style: dashed;
 }
+
+.reject-reason {
+  flex: 1 1 260px;
+}
+
+/* AI invoice draft: document on the left, proposed values on the right */
+.draft-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.invoice-lines {
+  margin: 0;
+  padding: 0.75rem 0;
+  max-height: 640px;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  background-color: var(--bg-page);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.7;
+}
+
+.invoice-lines li {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  gap: 0.75rem;
+  padding: 0 0.75rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.invoice-lines li > span:first-child {
+  text-align: right;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.invoice-lines li.used {
+  background-color: rgba(20, 184, 166, 0.14);
+}
+
+.draft-form,
+.draft-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.field-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.review-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.825rem;
+  color: var(--text-primary);
+}
+
+@media (max-width: 900px) {
+  .draft-columns {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Approval tree and matrix */
+.tree-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem 1.5rem;
+}
+
+.tree-controls .form-input {
+  width: 200px;
+}
+
+.approval-tree {
+  min-width: 760px;
+}
+
+.approval-tree .tree-branch {
+  color: var(--text-muted);
+  opacity: 0.5;
+  transition: opacity 0.2s ease;
+}
+
+.approval-tree .tree-branch.active {
+  color: var(--amber-accent);
+  opacity: 1;
+}
+
+.approval-tree .tree-branch .map-flow {
+  stroke: currentColor;
+}
+
+.approval-tree .tree-branch.active .map-box {
+  stroke: currentColor;
+  stroke-width: 2.5;
+}
+
+.approval-tree .tree-note {
+  fill: var(--text-secondary);
+  font-size: 13px;
+}
+
+.approval-tree .map-amount {
+  font-size: 16px;
+  text-anchor: middle;
+}
+
+.matrix th,
+.matrix td {
+  text-align: center;
+}
+
+.matrix th:first-child,
+.matrix td:first-child {
+  text-align: left;
+}
+
+.matrix th {
+  text-transform: none;
+}
+
+.matrix th small {
+  display: block;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.matrix th.is-you {
+  color: var(--teal-tide);
+}
+
+.matrix tr.active td {
+  background-color: var(--amber-bg);
+}
+
+.matrix-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+
+/* Approval route of one request */
+.route-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem 0.6rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--amber-accent);
+  border-radius: 8px;
+  background-color: var(--amber-bg);
+}
+
+.route-status strong {
+  font-size: 1.1rem;
+}
+
+.route-status span:last-child {
+  margin-left: auto;
+  color: var(--text-secondary);
+}
+
+.route-status.closed {
+  border-color: var(--border-medium);
+  background-color: var(--bg-surface-elevated);
+}
+
+.route {
+  display: flex;
+  margin: 1.25rem 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.route-step {
+  position: relative;
+  display: flex;
+  flex: 1 0 130px;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 4px 0.4rem 0;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+/* Line from the previous step */
+.route-step + .route-step::before {
+  content: "";
+  position: absolute;
+  top: 25px;
+  right: calc(50% + 26px);
+  left: calc(-50% + 26px);
+  border-top: 2px solid currentColor;
+}
+
+.route-step.next::before {
+  border-top-style: dashed !important;
+}
+
+.route-step.done { color: var(--emerald-accent); }
+.route-step.now { color: var(--amber-accent); }
+.route-step.stopped { color: var(--rose-text); }
+
+.route-disc {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.route-step.now .route-disc {
+  background-color: var(--amber-bg);
+  box-shadow: 0 0 0 4px var(--amber-bg);
+}
+
+.route-title {
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+}
+
+.route-who {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.route-step.next .route-who {
+  color: var(--text-secondary);
+}
+
+.route-note {
+  font-size: 0.8rem;
+}
+
+.approval-rules > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.approval-rules > section {
+  margin-top: 1rem;
+}
+
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--teal-tide);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.route-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.route-actions .sign-hint {
+  flex: 1 0 100%;
+}
+
+/* Payment details: facts an approver reads before signing */
+.payment-facts {
+  margin: 0;
+}
+
+.payment-facts > div {
+  display: grid;
+  grid-template-columns: 8.5rem 1fr;
+  gap: 0.75rem;
+  padding: 0.55rem 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.payment-facts dt {
+  color: var(--text-secondary);
+}
+
+.payment-facts dd {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.payment-facts .field-check {
+  font-weight: 400;
+}
+
+.invoice-lines li.warn {
+  background-color: var(--amber-bg);
+  color: var(--amber-accent);
+  font-weight: 700;
+}
+
+/* Sign-in with TideCloak */
+.signin-screen { display: grid; place-items: center; min-height: 100vh; padding: 1rem; }
+.signin-screen .card { max-width: 26rem; width: 100%; }
+.signin-screen h1 { font-size: 1.3rem; }
+.signin-screen p { margin: 0.75rem 0; overflow-wrap: anywhere; }

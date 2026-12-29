@@ -2,7 +2,7 @@
 
 This document provides the **C4 Architecture Diagrams (Context, Container & Hexagonal Component)**, **Sequence Diagrams** (Preventive Controls & Detective Audit Pipeline), and the **End-to-End IFRS / ISA Audit Workflow** for **TideTreasury v2.0**.
 
-All diagrams are rendered natively in GitHub Markdown using Mermaid and reflect the live codebase (`100% Local-First & Zero-LLM`).
+All diagrams are rendered natively in GitHub Markdown using Mermaid and reflect the live codebase (the audit engine is `100% Local-First & Zero-LLM`; the optional invoice agent in 3C is not).
 
 ---
 
@@ -18,14 +18,15 @@ flowchart TD
 
     ERP["Enterprise ERP / SAP Exports<br/>(Trial Balance, BKPF/BSEG, USR02, .csv / .xlsx)"]
     DOCS["Supporting Audit Evidence<br/>(Invoices, Receipts: .png / .jpg / .pdf / .txt)"]
-    IDP["TideCloak / OIDC Enclave<br/>(Multi-Sig Quorum & Identity Verification)"]
+    KEY["Approver's browser<br/>(Holds the private ECDSA key)"]
 
     REQ -->|"Submits disbursement + Idempotency-Key"| SYS
     CFO -->|"Approves via 2-of-4 / 3-of-4 Quorum"| SYS
     AUD -->|"Runs Planning, 12-Cycle IFRS, JET, MUS & OCR Vouching"| SYS
     ERP -->|"Multipart Streaming Upload up to 50 MB"| SYS
     DOCS -->|"Single / Batch OCR Vouching"| SYS
-    SYS -->|"Fail-Closed Quorum & Identity Check"| IDP
+    CFO --- KEY
+    KEY -->|"Signature, checked with the public key"| SYS
 ```
 
 ---
@@ -98,7 +99,7 @@ sequenceDiagram
     participant API as FastAPI Adapter
     participant Pipe as ApprovalPipeline (SoD + Stage-Gate)
     participant Fraud as FraudScreeningEngine
-    participant Enc as Quorum Enclave (Circuit Breaker)
+    participant Ver as Signature Verifier (Circuit Breaker)
     participant DB as SQLite Append-Only Ledger
 
     Req->>API: POST /api/expenses (Idempotency-Key + Payload)
@@ -107,15 +108,16 @@ sequenceDiagram
     API->>DB: Atomic UoW: Save Expense (PENDING) + Append SHA-256 Ledger
     DB-->>Req: 200 OK (Expense Created)
 
-    App->>API: POST /api/expenses/{id}/sign (Bearer Token)
+    App->>App: Recompute digest from the screen, sign with own key
+    App->>API: POST /api/expenses/{id}/sign (signature)
     API->>Pipe: Verify SoD (No Self-Approval, No IT SuperAdmin) & VIP Stage-Gate
     alt Governance Violation
         Pipe-->>API: Raise GovernanceViolationError (403)
         API->>DB: Log BLOCKED Attempt to Immutable audit_ledger
         API-->>App: 403 Forbidden (Compliance Ref)
     else Policy Passed
-        Pipe->>Enc: Request Cryptographic Signature (Fail-Closed)
-        Enc-->>Pipe: SignatureRecord (or Release Token when Quorum Met)
+        Pipe->>Ver: Check digest, earlier signatures and new signature
+        Ver-->>Pipe: Valid (anything else is refused and logged)
         Pipe->>DB: Atomic UoW: Update Status (APPROVED -> DISBURSED) + Chain SHA-256
         DB-->>App: 200 OK (Signed / Disbursed)
     end
@@ -158,6 +160,48 @@ sequenceDiagram
     OCR->>DB: Append DOCUMENT_VOUCHING_OCR (File SHA-256)
     OCR-->>UI: Visual Snipping Overlay (Green MATCHED / Red MISMATCH)
 ```
+
+### 3C. AI Invoice Intake (off by default)
+
+The audit engine stays Zero-LLM. Only this intake step may use a model, and the model has no tool to submit or sign.
+
+```mermaid
+sequenceDiagram
+    actor E as Employee
+    participant A as AgentIntakeService
+    participant L as Model (untrusted)
+    participant G as ToolGateway
+    participant R as DraftReconciler (no AI)
+    participant D as DisbursementService
+    E->>A: Upload invoice
+    loop at most 12 tool calls, 8 turns, 120 s
+        A->>L: System prompt, tools, results so far
+        L->>G: Ask for a tool
+        G->>G: Schema, mandate and limits, then log
+        G-->>L: Result or refusal
+    end
+    G->>R: Compare the draft with the text, a second reader and past payments
+    A-->>E: Draft, source lines, fields to check
+    E->>D: Confirm, in the employee's own name
+    D->>D: Same fraud rules, quorum and self-approval checks as any request
+```
+
+**Local mode (`AGENT_MODE=local`).** Two unrelated readers look at the same page, and code compares them:
+
+```mermaid
+flowchart LR
+    F["Scan, photo or PDF"] --> P["PaddleOCR-VL in Ollama<br/>page to text"]
+    P --> V["NuExtract3 in Ollama<br/>proposes five values"]
+    F --> O["RapidOCR or the PDF text layer<br/>gives plain text"]
+    V --> C["Clean-up<br/>IBAN checksum, amount format"]
+    C --> R["DraftReconciler (no AI)"]
+    O --> R
+    R --> E["Employee checks what does not match"]
+```
+
+The two readers matter: if the values were picked from the same text they are checked against, a misread digit would confirm itself.
+
+The address of the model is fixed to `127.0.0.1` and so are the two model names, so an invoice cannot leave the computer by a configuration mistake.
 
 ---
 

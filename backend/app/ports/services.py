@@ -1,23 +1,38 @@
-"""Authentication, Quorum Enclave, and Evidence Export Ports (DIP)."""
+"""Authentication, signature check and evidence export ports."""
 
 from __future__ import annotations
 
 from typing import Optional, Protocol, Sequence, Tuple
 
-from app.domain.models import Actor, AuditEntry, Expense, SignatureRecord
+from app.domain.models import Actor, AuditEntry, Expense
 
 
 class IdentityVerifierPort(Protocol):
-    """Resolves a verified Actor from bearer token / request credentials (never trusts client actor)."""
+    """Resolves the actor from the request's credentials (never trusts a name sent by the client)."""
 
-    def verify_actor(self, token: str) -> Actor: ...
+    mode: str
+
+    def verify(self, authorization: str, proof: str, method: str, path: str) -> Actor: ...
 
 
-class QuorumEnclavePort(Protocol):
-    """Cryptographic signing & emergent release token generation (Fail-Closed on outage)."""
+class InvalidPublicKeyError(ValueError):
+    pass
 
-    def sign_digest(self, digest_hash: str, actor: Actor) -> SignatureRecord: ...
-    def issue_release_token(self, digest_hash: str, signatures: Sequence[SignatureRecord]) -> str: ...
+
+class SignatureVerifierPort(Protocol):
+    """Checks approvers' signatures. It cannot create them, and raises when it cannot check."""
+
+    def verify(self, public_key: str, message: bytes, signature_hex: str) -> bool: ...
+
+
+class DocumentTextPort(Protocol):
+    def extract_text(self, filename: str, raw_bytes: bytes) -> Tuple[str, str]:
+        """Returns the text and the name of the engine that read it."""
+        ...
+
+    def page_images(self, filename: str, raw_bytes: bytes) -> Tuple[bytes, ...]:
+        """The pages as JPEG, for a model that looks at them. Empty for plain text."""
+        ...
 
 
 class EvidenceExporterPort(Protocol):

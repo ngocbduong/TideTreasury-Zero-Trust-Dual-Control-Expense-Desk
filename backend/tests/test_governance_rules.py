@@ -12,8 +12,9 @@ from app.adapters.auth_tidecloak import DEFAULT_ACTORS
 from app.adapters.http_api import _SAMPLE_CYCLE_CSV, _SAMPLE_JET_CSV, _SAMPLE_TB_CSV, create_app
 from app.adapters.sqlite_uow import SQLiteUnitOfWork
 from app.domain.ledger import GENESIS_HASH, compute_entry_hash, verify_chain
-from app.domain.models import AuditEntry
+from app.domain.models import AuditEntry, SignatureRecord
 from app.ports.repositories import ConcurrencyConflictError
+from signing import sign
 
 
 @pytest.fixture()
@@ -38,8 +39,7 @@ def _submit(tc, amount, currency="USD", priority="STANDARD", ref="INV-1"):
     )
 
 
-def _sign(tc, expense_id, who):
-    return tc.post(f"/api/expenses/{expense_id}/sign", headers=_auth(who))
+_sign = sign
 
 
 @pytest.mark.parametrize(
@@ -104,7 +104,8 @@ def test_stale_write_is_rejected_instead_of_dropping_a_signature(api):
     with SQLiteUnitOfWork(db) as a, SQLiteUnitOfWork(db) as b:
         first, stale = a.expenses_read.get_by_id(exp_id), b.expenses_read.get_by_id(exp_id)
         for exp, who in ((first, "cfo"), (stale, "cco")):
-            exp.signatures.append(container.enclave.sign_digest(exp.digest_hash, DEFAULT_ACTORS[f"token-{who}"]))
+            actor = DEFAULT_ACTORS[f"token-{who}"]
+            exp.signatures.append(SignatureRecord(actor.id, actor.name, actor.role, "key", "00", "now"))
             exp.version += 1
         a.expenses_write.save(first)
         a.commit()
@@ -204,11 +205,15 @@ def test_api_tells_each_actor_whether_they_can_sign_and_who_is_missing(api):
     assert [(s["roles"], s["signed_by"]) for s in cfo["seats"]] == [
         (["CFO"], None), (["CCO", "AUDITOR"], "Elena Rostova"), (["CEO"], None),
     ]
+    # SYSADMIN only sees its own requests
+    rogue_id = tc.post("/api/expenses", headers=_auth("rogue"), json={
+        "payee": "Vendor", "iban_or_account": "IBAN-R", "amount": 10, "invoice_ref": "INV-R",
+    }).json()["id"]
     expected = {
-        "cco": "DUPLICATE_SIGNATURE", "auditor": "STAGE_GATE_VIOLATION",
-        "alice": "NOT_COMMITTEE_MEMBER", "rogue": "PRIVILEGE_ESCALATION_BLOCKED",
+        "cco": (exp_id, "DUPLICATE_SIGNATURE"), "auditor": (exp_id, "STAGE_GATE_VIOLATION"),
+        "alice": (exp_id, "NOT_COMMITTEE_MEMBER"), "rogue": (rogue_id, "PRIVILEGE_ESCALATION_BLOCKED"),
     }
-    for who, code in expected.items():
+    for who, (exp_id, code) in expected.items():
         view = _listed(tc, exp_id, who)
         assert (view["can_sign"], view["code"]) == (False, code)
         # The advertised answer must match what signing actually does
@@ -236,3 +241,24 @@ def test_client_cannot_forge_server_controlled_fields(api):
     exp = tc.post("/api/expenses", headers=_auth("rogue"), json=body).json()
     assert (exp["status"], exp["required_quorum"], exp["release_token"]) == ("PENDING_REVIEW", 3, None)
     assert exp["requester_id"] == "admin-rogue"
+
+
+def test_published_matrix_matches_what_the_server_enforces(api):
+    tc, _, _ = api
+    tiers = tc.get("/api/policy/matrix", headers=_auth("alice")).json()
+    assert [t["required_quorum"] for t in tiers] == [1, 2, 3]
+    small, standard, vip = tiers
+
+    def preview(amount, priority="STANDARD"):
+        params = {"amount": amount, "priority": priority}
+        return tc.get("/api/policy/quorum", headers=_auth("alice"), params=params).json()
+
+    cases = [
+        (small, preview(standard["from_usd"] - 0.01)),
+        (standard, preview(standard["from_usd"])),
+        (standard, preview(vip["above_usd"])),
+        (vip, preview(vip["above_usd"] + 0.01)),
+        (vip, preview(1, "EMERGENCY_VIP")),
+    ]
+    for tier, enforced in cases:
+        assert (tier["required_quorum"], tier["seats"]) == (enforced["required_quorum"], enforced["seats"])

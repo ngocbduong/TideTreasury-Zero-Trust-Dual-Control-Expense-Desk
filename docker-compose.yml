@@ -1,22 +1,44 @@
 services:
   tidecloak:
+    # Only for sign-in with TideCloak: docker compose --profile tidecloak up -d
     image: tideorg/tidecloak-dev:latest
+    profiles: [tidecloak]
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: password
+      # From .env, see .env.example
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KC_BOOTSTRAP_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_BOOTSTRAP_ADMIN_PASSWORD:-}
+    volumes:
+      - tidecloak_data:/opt/keycloak/data/h2
+    depends_on:
+      tidecloak-volume:
+        condition: service_completed_successfully
+
+  # A new volume belongs to root, but TideCloak runs as user 1000
+  tidecloak-volume:
+    image: tideorg/tidecloak-dev:latest
+    profiles: [tidecloak]
+    user: "0"
+    entrypoint: ["chown", "1000:1000", "/data"]
+    volumes:
+      - tidecloak_data:/data
 
   backend:
     build: ./backend
     ports:
-      - "8000:8000"
+      # This computer only: the demo identities have no passwords
+      - "127.0.0.1:8000:8000"
     environment:
       TIDETREASURY_DB: /data/tidetreasury.db
+      # The local mode needs Ollama on the same machine, so it does not work in this container.
+      # off, baseline (no AI) or anthropic (sends invoice text to the API: made-up invoices only)
+      AGENT_MODE: ${AGENT_MODE:-off}
+      ALLOW_CLOUD_AI: ${ALLOW_CLOUD_AI:-no}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - treasury_data:/data
-    depends_on:
-      - tidecloak
 
 volumes:
   treasury_data:
+  tidecloak_data:

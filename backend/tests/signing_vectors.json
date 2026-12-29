@@ -1,0 +1,56 @@
+[
+  {
+    "expense": {
+      "id": "EXP-1",
+      "payee": "Nordwind Logistik GmbH",
+      "iban_or_account": "DE89370400440532013000",
+      "amount": 12000.0,
+      "currency": "EUR",
+      "category": "Operations",
+      "priority": "STANDARD",
+      "invoice_ref": "INV-1",
+      "purpose": "",
+      "requester_id": "requester-alice",
+      "prepared_by": null,
+      "invoice_sha256": null
+    },
+    "digest": "e326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded",
+    "message": "TideTreasury approval v1\nEXP-1\ne326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded\napprover-cfo\nCFO"
+  },
+  {
+    "expense": {
+      "id": "EXP-2",
+      "payee": "C\u00f4ng ty \"\u0110\u1ea1i D\u01b0\u01a1ng\" \\ \ud83c\udf0a",
+      "iban_or_account": "DE89370400440532013000",
+      "amount": 0.1,
+      "currency": "EUR",
+      "category": "Operations",
+      "priority": "EMERGENCY_VIP",
+      "invoice_ref": "INV-1",
+      "purpose": "line 1\nline 2\t\u2028\u007f</b>",
+      "requester_id": "requester-alice",
+      "prepared_by": "rule-based-baseline",
+      "invoice_sha256": "abababababababababababababababababababababababababababababababab"
+    },
+    "digest": "0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2",
+    "message": "TideTreasury approval v1\nEXP-2\n0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2\napprover-cfo\nCFO"
+  },
+  {
+    "expense": {
+      "id": "EXP-3",
+      "payee": "Nordwind Logistik GmbH",
+      "iban_or_account": "DE89370400440532013000",
+      "amount": 1234567.89,
+      "currency": "EUR",
+      "category": "Operations",
+      "priority": "STANDARD",
+      "invoice_ref": "INV-1",
+      "purpose": "",
+      "requester_id": "requester-alice",
+      "prepared_by": null,
+      "invoice_sha256": null
+    },
+    "digest": "d34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794",
+    "message": "TideTreasury approval v1\nEXP-3\nd34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794\napprover-cfo\nCFO"
+  }
+]

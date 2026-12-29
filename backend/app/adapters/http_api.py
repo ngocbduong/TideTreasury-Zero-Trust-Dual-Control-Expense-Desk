@@ -5,27 +5,38 @@ from __future__ import annotations
 import json
 import math
 import os
+import threading
 from dataclasses import asdict
 from pathlib import Path
-from typing import List, Optional
+from typing import Annotated, List, Optional
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Response, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app.adapters.auth_tidecloak import (
     AuthenticationError,
-    EnclaveUnavailableError,
     LocalIdentityVerifier,
-    LocalQuorumEnclave,
 )
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
 from app.adapters.file_ingestion import FileIngestionError, extract_csv_and_hash
-from app.adapters.ocr_adapter import OcrExtractionError
+from app.adapters.ocr_adapter import LocalOcrAdapter, OcrExtractionError
+from app.adapters.signatures import EcdsaSignatureVerifier, SignatureServiceUnavailableError
+from app.adapters.tidecloak_identity import TideCloakIdentityVerifier
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
+from app.adapters.ollama_llm import OllamaLlm
+from app.adapters.rule_based_llm import RuleBasedLlm
+from app.application.agent_intake import (
+    AgentDisabledError,
+    AgentIntakeService,
+    AgentRunError,
+    DraftNotFoundError,
+    DraftReviewError,
+    InvoiceNotFoundError,
+)
 from app.application.cycle_audit_svc import CycleAuditService
 from app.application.pipeline import ApprovalPipeline
 from app.application.planning_svc import PlanningService
@@ -36,12 +47,19 @@ from app.application.services import (
     DisbursementService,
     ExpenseNotFoundError,
     GovernanceViolationError,
+    IdempotencyConflictError,
     SubmitExpenseCommand,
 )
+from app.application.signing_keys import SigningKeyNotFoundError, SigningKeyService
+from app.domain.agent import ExpenseDraft
 from app.domain.csv_input import AuditInputError
 from app.domain.fraud_rules import FraudScreeningEngine
 from app.domain.models import COMMITTEE_ROLES, Actor, Expense, PolicyConfig, Priority, Role, UnsupportedCurrencyError
+from app.ports.llm import LlmPort
 from app.ports.repositories import ConcurrencyConflictError
+from app.ports.services import IdentityVerifierPort, InvalidPublicKeyError
+
+MAX_INVOICE_BYTES = 5 * 1024 * 1024
 
 
 class SubmitExpenseRequest(BaseModel):
@@ -53,6 +71,35 @@ class SubmitExpenseRequest(BaseModel):
     priority: Priority = Priority.STANDARD
     invoice_ref: str = Field(..., min_length=1, max_length=80)
     purpose: str = Field(default="", max_length=500)
+
+
+class ConfirmDraftRequest(BaseModel):
+    payee: str = Field(..., min_length=1, max_length=120)
+    iban_or_account: str = Field(..., min_length=4, max_length=64)
+    amount: float = Field(..., gt=0, allow_inf_nan=False)
+    currency: str = Field(..., min_length=3, max_length=6)
+    category: str = Field(..., max_length=80)
+    invoice_ref: str = Field(..., min_length=1, max_length=80)
+    purpose: str = Field(default="", max_length=500)
+    priority: Priority = Priority.STANDARD
+    reviewed_fields: List[str] = Field(default_factory=list, max_length=10)
+
+
+# ECDSA P-256 as Web Crypto returns it: r and s, 32 bytes each
+SignatureHex = Annotated[str, StringConstraints(pattern="^[0-9a-f]{128}$")]
+
+
+class SignExpenseRequest(BaseModel):
+    signature: SignatureHex
+
+
+class EnrolKeyRequest(BaseModel):
+    public_key: str = Field(..., min_length=80, max_length=400)
+    proof: SignatureHex
+
+
+class RejectExpenseRequest(BaseModel):
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=500)]
 
 
 _SAMPLE_SOD_CSV = (
@@ -161,26 +208,61 @@ class CycleAuditRequest(BaseModel):
     selected_cycles: Optional[List[str]] = Field(default=None)
 
 
+def llm_from_environment() -> Optional[LlmPort]:
+    """AGENT_MODE: off (default), baseline (no AI, no network), local (Ollama on this computer) or anthropic."""
+    mode = os.environ.get("AGENT_MODE", "off").strip().lower()
+    if mode in {"", "off"}:
+        return None
+    if mode == "baseline":
+        return RuleBasedLlm()
+    if mode == "local":
+        llm = OllamaLlm()
+        threading.Thread(target=llm.warm_up, daemon=True).start()
+        return llm
+    if mode == "anthropic":
+        if os.environ.get("ALLOW_CLOUD_AI", "").strip().lower() != "yes":
+            raise ValueError(
+                "AGENT_MODE=anthropic sends invoice text to a cloud service. Use AGENT_MODE=local, "
+                "or set ALLOW_CLOUD_AI=yes as well if the invoices are made up."
+            )
+        # Imported here so that the app runs without the SDK when the agent is off
+        from app.adapters.anthropic_llm import DEFAULT_MODEL, AnthropicLlm
+
+        return AnthropicLlm(os.environ.get("AGENT_MODEL") or DEFAULT_MODEL)
+    raise ValueError(f"Unknown AGENT_MODE '{mode}'. Use off, baseline, local or anthropic.")
+
+
+def identity_from_environment() -> IdentityVerifierPort:
+    mode = os.environ.get("AUTH_MODE", "demo")
+    if mode == "demo":
+        return LocalIdentityVerifier()
+    if mode == "tidecloak":
+        adapter = os.environ.get("TIDECLOAK_ADAPTER", Path(__file__).parents[3] / "public" / "tidecloak.json")
+        return TideCloakIdentityVerifier(adapter, os.environ.get("APP_ORIGIN", "http://localhost:5174"))
+    raise ValueError(f"Unknown AUTH_MODE {mode!r}. Use demo or tidecloak.")
+
+
 class AppContainer:
     """Wires concrete adapters into application services (single Composition Root)."""
 
-    def __init__(self, db_path: str | Path) -> None:
+    def __init__(self, db_path: str | Path, llm: Optional[LlmPort] = None) -> None:
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         init_database(self.db_path)
 
         self.config = PolicyConfig()
-        self.identity = LocalIdentityVerifier()
-        self.enclave = LocalQuorumEnclave()
+        self.identity = identity_from_environment()
+        self.verifier = EcdsaSignatureVerifier()
         self.uow_factory = lambda: SQLiteUnitOfWork(self.db_path)
 
         self.disbursement_svc = DisbursementService(
             uow_factory=self.uow_factory,
-            enclave=self.enclave,
+            verifier=self.verifier,
             fraud_engine=FraudScreeningEngine(),
             approval_pipeline=ApprovalPipeline(),
             config=self.config,
         )
+        self.signing_key_svc = SigningKeyService(self.uow_factory, self.verifier)
         self.audit_svc = AuditService(
             uow_factory=self.uow_factory,
             exporters={
@@ -192,11 +274,18 @@ class AppContainer:
         self.planning_svc = PlanningService(uow_factory=self.uow_factory)
         self.cycle_audit_svc = CycleAuditService(uow_factory=self.uow_factory)
         self.vouching_svc = VouchingService(uow_factory=self.uow_factory)
+        self.agent_svc = AgentIntakeService(
+            uow_factory=self.uow_factory,
+            disbursement=self.disbursement_svc,
+            documents=LocalOcrAdapter(),
+            config=self.config,
+            llm=llm,
+        )
 
 
-def create_app(db_path: str | Path | None = None) -> FastAPI:
+def create_app(db_path: str | Path | None = None, llm: Optional[LlmPort] = None) -> FastAPI:
     resolved_db = db_path or os.environ.get("TIDETREASURY_DB", "tidetreasury.db")
-    container = AppContainer(resolved_db)
+    container = AppContainer(resolved_db, llm or llm_from_environment())
 
     app = FastAPI(
         title="TideTreasury v2.0 — Zero-Trust Dual-Control & GRC API",
@@ -230,14 +319,17 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         resp.headers["Cache-Control"] = "no-store"
         return resp
 
-    bearer_scheme = HTTPBearer(auto_error=False)
+    bearer_scheme = HTTPBearer(auto_error=False)  # adds the login field to /docs
 
     def get_actor(
-        creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme),
+        request: Request, _creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer_scheme)
     ) -> Actor:
+        headers = request.headers
+        path = request.scope["raw_path"].decode("ascii").partition("?")[0]
         try:
-            token = creds.credentials if creds else ""
-            return container.identity.verify_actor(token)
+            return container.identity.verify(
+                headers.get("authorization", ""), headers.get("dpop", ""), request.method, path
+            )
         except AuthenticationError as exc:
             raise HTTPException(status_code=401, detail=str(exc)) from exc
 
@@ -269,19 +361,43 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
     app.add_exception_handler(AuditInputError, _error_handler(400))
     app.add_exception_handler(UnsupportedCurrencyError, _error_handler(422))
     app.add_exception_handler(ConcurrencyConflictError, _error_handler(409))
+    app.add_exception_handler(IdempotencyConflictError, _error_handler(409))
+    app.add_exception_handler(ExpenseNotFoundError, _error_handler(404))
+    app.add_exception_handler(DraftNotFoundError, _error_handler(404))
+    app.add_exception_handler(InvoiceNotFoundError, _error_handler(404))
+    app.add_exception_handler(DraftReviewError, _error_handler(409))
+    app.add_exception_handler(AgentRunError, _error_handler(502))
+    app.add_exception_handler(AgentDisabledError, _error_handler(503))
+    app.add_exception_handler(OcrExtractionError, _error_handler(422))
+    app.add_exception_handler(SignatureServiceUnavailableError, _error_handler(503))
+    app.add_exception_handler(InvalidPublicKeyError, _error_handler(422))
+    app.add_exception_handler(SigningKeyNotFoundError, _error_handler(404))
+
+    @app.exception_handler(GovernanceViolationError)
+    def governance_violation(_request, exc: GovernanceViolationError) -> JSONResponse:
+        detail = {"code": exc.code, "message": str(exc), "compliance_ref": exc.compliance_ref}
+        return JSONResponse(status_code=403, content={"detail": detail})
 
     @app.get("/api/health")
     def health():
         v = container.audit_svc.verify_integrity()
         return {
             "status": "ok",
-            "enclave_circuit": container.enclave.breaker.state,
+            "auth_mode": container.identity.mode,
+            "signature_check": container.verifier.breaker.state,
             "ledger_valid": v.valid,
             "ledger_entries": v.total_entries,
         }
 
+    @app.get("/api/me")
+    def who_am_i(actor: Actor = Depends(get_actor)):
+        return {"id": actor.id, "name": actor.name, "role": actor.role.value}
+
     def _expense_response(expense: Expense, actor: Actor) -> dict:
-        return {**asdict(expense), "approval": asdict(container.disbursement_svc.approval_view(expense, actor))}
+        body = {**asdict(expense), "approval": asdict(container.disbursement_svc.approval_view(expense, actor))}
+        if not actor.is_committee:
+            body["release_token"] = None
+        return body
 
     @app.get("/api/policy/quorum")
     def preview_quorum(
@@ -293,9 +409,13 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         required, seats = container.disbursement_svc.preview_quorum(amount, currency, priority)
         return {"required_quorum": required, "seats": [asdict(s) for s in seats]}
 
+    @app.get("/api/policy/matrix")
+    def approval_matrix(actor: Actor = Depends(get_actor)):
+        return [asdict(tier) for tier in container.disbursement_svc.approval_matrix()]
+
     @app.get("/api/expenses")
     def list_expenses(actor: Actor = Depends(get_actor)):
-        return [_expense_response(e, actor) for e in container.disbursement_svc.list_expenses()]
+        return [_expense_response(e, actor) for e in container.disbursement_svc.list_expenses(actor)]
 
     @app.post("/api/expenses", status_code=201)
     def submit_expense(
@@ -320,23 +440,79 @@ def create_app(db_path: str | Path | None = None) -> FastAPI:
         return _expense_response(exp, actor)
 
     @app.post("/api/expenses/{expense_id}/sign")
-    def sign_expense(expense_id: str, actor: Actor = Depends(get_actor)):
-        try:
-            exp = container.disbursement_svc.sign(expense_id, actor)
-            return _expense_response(exp, actor)
-        except ExpenseNotFoundError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        except GovernanceViolationError as exc:
-            raise HTTPException(
-                status_code=403,
-                detail={"code": exc.code, "message": str(exc), "compliance_ref": exc.compliance_ref},
-            ) from exc
-        except EnclaveUnavailableError as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+    def sign_expense(expense_id: str, body: Optional[SignExpenseRequest] = None, actor: Actor = Depends(get_actor)):
+        signature = body.signature if body else None
+        return _expense_response(container.disbursement_svc.sign(expense_id, actor, signature), actor)
+
+    # Public keys are not secret: anyone signed in can check a signature with them
+    @app.get("/api/signing-keys")
+    def list_signing_keys(actor: Actor = Depends(get_actor)):
+        return [asdict(k) for k in container.signing_key_svc.list_keys()]
+
+    @app.post("/api/signing-keys", status_code=201)
+    def enrol_signing_key(body: EnrolKeyRequest, actor: Actor = Depends(get_actor)):
+        return asdict(container.signing_key_svc.enrol(actor, body.public_key, body.proof))
+
+    @app.post("/api/signing-keys/{key_id}/revoke")
+    def revoke_signing_key(key_id: str, actor: Actor = Depends(get_actor)):
+        return asdict(container.signing_key_svc.revoke(key_id, actor))
+
+    @app.post("/api/expenses/{expense_id}/reject")
+    def reject_expense(expense_id: str, body: RejectExpenseRequest, actor: Actor = Depends(get_actor)):
+        return _expense_response(container.disbursement_svc.reject(expense_id, actor, body.reason), actor)
+
+    @app.get("/api/expenses/{expense_id}/invoice")
+    def source_invoice(expense_id: str, actor: Actor = Depends(get_actor)):
+        draft, lines, contradicting = container.agent_svc.source_invoice(expense_id, actor)
+        return {"filename": draft.filename, "text": draft.invoice_text, "lines": lines, "contradicting_lines": contradicting}
+
+    # ── AI invoice agent: prepares drafts, never submits or signs ───────────
+    def _draft_response(draft: ExpenseDraft) -> dict:
+        run = container.agent_svc.get_run(draft)
+        evidence = [{**asdict(e), "needs_review": e.needs_review} for e in draft.evidence]
+        return {**asdict(draft), "evidence": evidence, "run": asdict(run) if run else None}
+
+    @app.get("/api/agent/status")
+    def agent_status(actor: Actor = Depends(get_actor)):
+        limits = container.agent_svc.limits
+        return {
+            "enabled": container.agent_svc.model is not None,
+            "model": container.agent_svc.model,
+            "reads_pages": container.agent_svc.reads_pages,
+            "max_invoice_usd": limits.max_invoice_usd,
+            "max_daily_usd": limits.max_daily_usd,
+        }
+
+    # A plain function: the model call blocks, so FastAPI must run it in its thread pool
+    @app.post("/api/agent/drafts", status_code=201)
+    def create_agent_draft(file: UploadFile = File(...), actor: Actor = Depends(get_actor)):
+        raw = file.file.read(MAX_INVOICE_BYTES + 1)
+        if len(raw) > MAX_INVOICE_BYTES:
+            raise HTTPException(status_code=413, detail="The invoice is larger than 5 MB.")
+        draft, _ = container.agent_svc.prepare_draft(file.filename or "invoice.txt", raw, actor)
+        return _draft_response(draft)
+
+    @app.get("/api/agent/drafts")
+    def list_agent_drafts(actor: Actor = Depends(get_actor)):
+        return [_draft_response(d) for d in container.agent_svc.list_drafts(actor)]
+
+    @app.post("/api/agent/drafts/{draft_id}/confirm", status_code=201)
+    def confirm_agent_draft(draft_id: str, body: ConfirmDraftRequest, actor: Actor = Depends(get_actor)):
+        values = body.model_dump(exclude={"priority", "reviewed_fields"})
+        expense = container.agent_svc.confirm(draft_id, actor, values, body.priority, body.reviewed_fields)
+        return _expense_response(expense, actor)
+
+    @app.post("/api/agent/drafts/{draft_id}/discard")
+    def discard_agent_draft(draft_id: str, actor: Actor = Depends(get_actor)):
+        return _draft_response(container.agent_svc.discard(draft_id, actor))
 
     @app.get("/api/audit/ledger")
     def list_ledger(actor: Actor = Depends(audit_actor)):
         return [asdict(a) for a in container.audit_svc.list_ledger()]
+
+    @app.get("/api/audit/payloads")
+    def ledger_payloads(actor: Actor = Depends(audit_actor)):
+        return container.audit_svc.ledger_payloads()
 
     @app.get("/api/audit/verify")
     def verify_ledger(actor: Actor = Depends(audit_actor)):

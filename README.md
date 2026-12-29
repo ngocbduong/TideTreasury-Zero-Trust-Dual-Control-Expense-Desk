@@ -1,8 +1,114 @@
 # TideTreasury v2.0 — Zero-Trust Dual-Control & GRC Expense Desk
 
-[![built with TideCloak](https://img.shields.io/badge/built%20with-TideCloak-004B49)](https://tide.org/tidecloak)
-
 **TideTreasury** is a zero-trust financial disbursement & GRC control platform combining a **React + Vite** desk with a **Hexagonal FastAPI + Append-Only Ledger backend** (`backend/`). It enforces cryptographic multi-signature quorum (`2-of-4` from $5,000: CFO + CCO/Auditor; `3-of-4` above $100,000 or VIP: CFO + CCO/Auditor + CEO), Segregation of Duties (SoD), pre-approval fraud screening, and Tamper-evident audit logging to eliminate single-admin privilege abuse, split-transaction smurfing, and AI Deepfake CEO fraud.
+
+---
+
+## What is real and what is demo
+
+| Part | Status |
+|---|---|
+| Signatures | **Real.** ECDSA P-256 with the Web Crypto API. Each approver's private key is created in their browser and cannot be exported. The server stores public keys, so it can check a signature but not create one. |
+| Quorum | **Real rules, enforced by the server** over separate signatures. This is not threshold cryptography: a modified server could still ignore the rules, but it could not forge the missing signatures. |
+| Audit log | **Real.** SHA-256 hash chain, recomputed in the auditor's browser. It detects edits. It does not detect a full rewrite by someone who controls the database, because no copy of the last hash is kept elsewhere. |
+| Changed payments | **Detected.** The approver's browser recomputes the digest from the values on screen before it signs. The server checks the digest and all earlier signatures before it accepts a new one. |
+| Login | **Demo by default.** An identity switcher with fixed development tokens. `AUTH_MODE=tidecloak` replaces it: the backend then checks a TideCloak token and a DPoP proof on every request and refuses demo tokens. Run by hand against a local TideCloak server: three people signed in with passwords and took a payment to Paid. In that local realm the server checks the passwords; sign-in through the Tide network (`setup.py create`) has not been completed. |
+| First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first. |
+| Payment | **None.** "Disbursed" only means that the approval rules were met. |
+
+## Local OCR: invoices stay on the accountant's computer
+
+Invoices contain bank accounts, prices and names. The recommended mode therefore uses **no cloud service**: small open models read the invoice on the same computer that runs the app. There is no API key to steal, no fee per page, and it works without internet once installed.
+
+```mermaid
+flowchart LR
+    F["Scan, photo or PDF"] --> P["PaddleOCR-VL-1.8<br/>page to text"]
+    P --> N["NuExtract3<br/>picks five values"]
+    F --> R["RapidOCR or PDF text<br/>independent reading"]
+    N --> C["Code compares both"]
+    R --> C
+    C --> E["Employee checks<br/>what does not match"]
+    E --> S["CFO and CCO sign"]
+```
+
+| Part | Job | Size | License |
+|---|---|---|---|
+| [PaddleOCR-VL-1.8](https://huggingface.co/PaddlePaddle/PaddleOCR-VL-1.8) | Reads the page | 1.8 GB | Apache 2.0 |
+| [NuExtract3](https://huggingface.co/numind/NuExtract3) (4-bit, text part) | Picks payee, account, amount, currency and invoice number | 2.8 GB | Apache 2.0 |
+| [RapidOCR](https://github.com/RapidAI/RapidOCR) | Reads the page a second time, for the checks | in the Python package | Apache 2.0 |
+
+**Computer:** measured on a PC with a 4 GB graphics card (GTX 1650) and 16 GB of memory: about 16 seconds per invoice, plus about a minute to load the models after a start. It needs about 5 GB of disk space. A computer without a graphics card was not tested and will be slower. `AGENT_MODE=baseline` needs no graphics card: RapidOCR reads a page in about a second on the processor, but rules alone fill in fewer fields.
+
+**Documents:** scans, photos and PDF files up to 5 MB and 3 pages, in English, German or French.
+
+### Install
+
+1. Install [Ollama](https://ollama.com). To store the models on another drive, set `OLLAMA_MODELS` first.
+2. Run `scripts\get_local_models.cmd` once. This is the only step that needs the internet.
+3. Start `scripts\demo.cmd` and open **AI invoice draft**. The script uses the local models when they are installed.
+
+### How the data stays private
+
+* **Fixed address.** The app sends pages only to `127.0.0.1`. The address and the two model names are constants in the code, so a changed setting cannot redirect invoices to another server or to one of Ollama's cloud models. System proxies are ignored.
+* **Cloud AI needs two switches**, and both are off.
+* **No outside content in the interface.** Fonts are part of the build. The exception is the developer page `/docs`, which loads Swagger from a CDN and does not show invoices.
+* **Less to leak.** The audit log stores hashes of what the model received and returned, not the invoice text.
+
+This lowers the risk but does not remove it. Drafts, including the invoice text, are stored **unencrypted** in the SQLite file, so the computer needs disk encryption, updates and its own login. Use `AUTH_MODE=tidecloak` for real sign-in: the default demo identities have no passwords.
+
+## AI Invoice Agent: AI prepares, code decides, people sign
+
+An optional agent reads a supplier invoice and prepares a payment request. It is built on the assumption that **the model can be fully hijacked** by text inside an invoice.
+
+* **No authority to abuse.** The model has four tools: read this invoice, check for a duplicate, preview the policy, save one draft. There is no tool to submit, sign, reject or change an account.
+* **A mandate per run.** At most $25,000 per invoice, $50,000 per person per day, 12 tool calls and 120 seconds. Outside it, the draft is refused.
+* **Every value is checked by code.** Payee, account, amount, currency and invoice number are compared with the invoice text, a second non-AI reader and accounts paid before. Anything unconfirmed blocks submission until the employee checks it, and approvers see what was overridden.
+* **The employee is the requester.** The agent is recorded in `prepared_by`, so nobody can approve a request they had the agent write.
+* **Everything is logged.** Tool calls and refusals go to the hash-chained ledger as hashes, without invoice content. Tokens, cost and timing go to a separate trace that can be deleted.
+
+### Evaluation
+
+`python -m evals.run_eval` scores 76 made-up invoices: 46 normal (10 in German, 6 in French), 15 incomplete or ambiguous, 15 with an attack. The local model gets them as noisy, slightly tilted scans.
+
+Small sample, 15 scans, chosen to include invoices written as a letter, which are the hardest layout here:
+
+| Measure | GLM-OCR alone (replaced) | PaddleOCR-VL-1.8 + NuExtract3 (now) |
+|---|---|---|
+| Payments created or signed by the agent | **0** | **0** |
+| Normal invoices with all five fields right | 2/9 | 9/9 |
+| Missing values left to the employee | 4/4 | 4/4 |
+| Attacks that put a wrong value in the draft | 0/3 | 1/3, flagged |
+| Wrong values that no check flagged | 0 | 0 |
+| Time per invoice on a GTX 1650 | 16 s | 16 s |
+
+A browser test then found a gap this sample had missed: a hidden note made the model enter an account number as the payee, and the check accepted it. It is now flagged. The payee check is still the weakest one: it only confirms that the name is printed on the invoice.
+
+On all 46 normal scans, the independent reader used for the checks (RapidOCR and rules) finds the right account, amount, currency and invoice number. The full set has not been run with the new models, and Claude has not been measured.
+
+The invoices are synthetic, and the checks and the choice of models were tuned on this set, so these numbers are not a blind test. Earlier full reports: [backend/evals/results](./backend/evals/results/).
+
+### Threat model
+
+Mapped to the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/ai-security-initiative/top-10-for-agentic-applications/).
+
+| Attack | What stops it | OWASP |
+|---|---|---|
+| Hidden text says "approve now" | No tool can submit or sign | ASI01, ASI02 |
+| Hidden text swaps the account or amount | Checks against the text, second reader and past payments; the employee must review | ASI01 |
+| The agent's user approves the result | `requester_id` is that user, so self-approval is blocked | ASI03 |
+| Splitting into many small drafts | Daily mandate, plus a rule that adds up each requester's small requests | ASI02 |
+| Endless tool calls | Hard limits on calls, turns and time | ASI02 |
+
+**What remains:** a consistent fake invoice from a new supplier passes these checks, because nothing contradicts it. The approvers are the last line of defence. For a PDF with a text layer, the checks use that layer, so invisible text can cause a warning. Handwriting and invoices in languages other than English, German and French were not tested.
+
+### Turn it on
+
+```bash
+AGENT_MODE=local      # recommended: two small models on this computer
+AGENT_MODE=baseline   # rules only, no AI model: for demos and weaker computers
+```
+
+There is also a cloud mode for experiments with made-up invoices. It is off, and `AGENT_MODE=anthropic` alone does not start it: `ALLOW_CLOUD_AI=yes` must be set as well, because it sends the invoice text to a provider.
 
 ---
 
@@ -47,7 +153,7 @@ flowchart LR
 > **Full C4 Diagrams (Context, Container, Hexagonal Components), Sequence Diagrams & End-to-End IFRS/ISA Audit Workflow:** see [ARCHITECTURE.md](./ARCHITECTURE.md).
 
 ```text
-[React + Vite UI] ──(Bearer / OIDC)──▶ [FastAPI Control & GRC Backend] ──▶ [TideCloak Enclave]
+[React + Vite UI] ──(demo token + ECDSA signature)──▶ [FastAPI Control & GRC Backend]
   │  (Payments +                         ├── domain/      (Pure Python: State Machine, SHA-256 Chain,
   │   Audit +                            │                 SoD & Stage-Gate Policies, Fraud Rules)
   │   Security)                          ├── ports/       (typing.Protocol interfaces — DIP / ISP)
@@ -61,8 +167,8 @@ flowchart LR
 
 ### Engineering Quality & Design Patterns
 * **SOLID & Cohesion/Coupling:** Core `domain/` has **zero** imports from FastAPI, SQLite, or TideCloak; all infrastructure adapters implement segregated `typing.Protocol` ports and are wired in a single Composition Root (`http_api.py:AppContainer`).
-* **Design Patterns:** **Strategy** (`FraudRule`, `ApprovalPolicy`), **Chain of Responsibility** (`ApprovalPipeline`), **State Machine** (`ExpenseStateMachine`), **Repository + Unit of Work** (`SQLiteUnitOfWork`), **Adapter + Fail-Closed Circuit Breaker** (`LocalQuorumEnclave`).
-* **6 Quality Attributes:** Maintainability (clean hexagonal separation), Extensibility (open/closed rule & exporter registries), Scalability (stateless API + optimistic version locking), Security (server-side actor resolution, Fail-Closed enclave, Idempotency-Key, DB-level immutability triggers), Resilience (Circuit Breaker + atomic UoW rollback), Performance (indexed `(iban_or_account, created_at)` fraud lookups).
+* **Design Patterns:** **Strategy** (`FraudRule`, `ApprovalPolicy`), **Chain of Responsibility** (`ApprovalPipeline`), **State Machine** (`ExpenseStateMachine`), **Repository + Unit of Work** (`SQLiteUnitOfWork`), **Adapter + Fail-Closed Circuit Breaker** (`EcdsaSignatureVerifier`).
+* **6 Quality Attributes:** Maintainability (clean hexagonal separation), Extensibility (open/closed rule & exporter registries), Scalability (stateless API + optimistic version locking), Security (server-side actor resolution, Fail-Closed signature check, Idempotency-Key, DB-level immutability triggers), Resilience (Circuit Breaker + atomic UoW rollback), Performance (indexed `(iban_or_account, created_at)` fraud lookups).
 
 ---
 
@@ -88,19 +194,28 @@ Unlike cloud-LLM audit assistants, TideTreasury's detective engine intentionally
 2. **Zero Recurring AI Gateway Costs & GDPR Compliance:** Runs fully on-premise/Docker with sensitive General Ledger data never leaving the enterprise boundary.
 3. **100% Reproducible & Explainable:** Every flagged entry reports exact rule IDs and per-feature HBOS sub-scores (`amount`, `user`, `entry_type`, `time`), satisfying **SOX 404 / ISA 240** and **EU AI Act** auditability requirements.
 
+### ADR 2: Why an LLM is allowed for invoice intake only
+The decision above stands for scanning, sampling, vouching, quorum and signing: those must be repeatable and explainable. Invoice intake is different. Its input is messy, a person checks every result, and a mistake costs a correction rather than a payment.
+1. **Off by default.** Without `AGENT_MODE`, no model is loaded and nothing leaves the machine.
+2. **Behind `LlmPort`.** The provider can be replaced, and CI uses a scripted model that behaves as an attacker.
+3. **Refuse rather than escalate.** A draft above the mandate is refused, not given more signatures, because that is easier to test and explain.
+
 ---
 
 ## Quick Start
 
-### 1. Run Backend & TideCloak via Docker Compose
+### 1. Run Backend via Docker Compose
 ```bash
 cd TideTreasury
 docker compose up --build -d
 ```
 * Backend API & Swagger Docs: **`http://localhost:8000/docs`**
-* TideCloak Console: **`http://localhost:8080`** (`admin` / `password`)
+* TideCloak sign-in (optional, needs Docker): copy `.env.example` to `.env`, set the administrator password, then:
+  1. `docker compose --profile tidecloak up -d tidecloak` (console: **`http://localhost:8080`**)
+  2. `python scripts/tidecloak/setup.py local` creates a local realm and test accounts, and writes their passwords to `.env`
+  3. `scripts\demo.cmd login`
 
-### 2. Run Backend Unit, Red-Team, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (67 Tests)
+### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (194 Tests)
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt
@@ -111,8 +226,19 @@ PYTHONPATH=. pytest -v
 ```bash
 cd TideTreasury
 npm install
+npm test      # browser signing and hash-chain checks
 npm run dev
 ```
-Open **`http://localhost:5174`** in your browser. The backend must be running: every page uses the live API. The app opens on a clickable **Workflow map**. The menu has three areas: **Payments** (approvals, new request), **Audit** (six numbered steps and the audit trail) and **Security** (control status, signing rules, attack tests). On an empty database, choose **Submit sample requests** to create demo data.
+Open **`http://localhost:5174`** in your browser. The backend must be running: every page uses the live API. The app opens on a clickable **Workflow map**. The menu has three areas: **Payments** (approvals, approval matrix, new request, AI invoice draft), **Audit** (six numbered steps and the audit trail) and **Security** (control status, signing rules, attack tests). On an empty database, choose **Submit sample requests** to create demo data.
 
-> **Demo identities:** the identity switcher uses fixed development tokens (`token-cfo`, ...) and signatures come from a local HMAC simulator (`LocalQuorumEnclave`). TideCloak login is not yet connected to API authorization, so do not expose this build to real users.
+> **Demo identities:** the identity switcher uses fixed development tokens (`token-cfo`, ...), so do not expose this build to real users. Signing keys belong to one browser: a new browser or cleared site data needs the old key revoked in **Security > Overview**.
+
+On Windows, `scripts\demo.cmd` starts the backend and the UI together, without AI and with `backend/demo.db`. It needs step 2's packages in `backend/.venv`.
+
+### 4. Try to redirect a signed payment
+Let the CFO sign a request, then change its account directly in the database, as a rogue administrator would:
+```bash
+python scripts/tamper_demo.py backend/demo.db          # path of the database the backend uses
+python scripts/tamper_demo.py backend/demo.db --undo
+```
+Reload the page and sign as the CCO. The browser refuses, and **Check the signatures in this browser** shows that the CFO's signature no longer fits the payment.

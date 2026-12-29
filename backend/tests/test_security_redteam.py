@@ -9,6 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.http_api import create_app
+from signing import enrol, sign
 
 
 @pytest.fixture()
@@ -42,7 +43,7 @@ def test_redteam_1_self_approval_blocked_and_logged(client):
     assert r.status_code == 201
     exp_id = r.json()["id"]
 
-    r_sign = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-cfo"))
+    r_sign = sign(tc, exp_id, "cfo")
     assert r_sign.status_code == 403
     assert r_sign.json()["detail"]["code"] == "SELF_APPROVAL_VIOLATION"
 
@@ -68,7 +69,7 @@ def test_redteam_2_sysadmin_privilege_escalation_blocked(client):
         },
     ).json()["id"]
 
-    r = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-rogue"))
+    r = sign(tc, exp_id, "rogue")
     assert r.status_code == 403
     assert r.json()["detail"]["code"] == "PRIVILEGE_ESCALATION_BLOCKED"
 
@@ -91,15 +92,15 @@ def test_redteam_3_deepfake_ceo_95m_vip_requires_compliance_stage_gate(client):
     ).json()["id"]
 
     # CEO signs (1/3) -> allowed
-    assert tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-ceo")).status_code == 200
+    assert sign(tc, exp_id, "ceo").status_code == 200
     # CFO signs (2/3) -> allowed, still pending 3rd key
-    assert tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-cfo")).status_code == 200
+    assert sign(tc, exp_id, "cfo").status_code == 200
     # CCO co-signs (3/3) -> satisfies stage-gate & releases token
-    r3 = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-cco"))
+    r3 = sign(tc, exp_id, "cco")
     assert r3.status_code == 200
     data = r3.json()
     assert data["status"] == "DISBURSED"
-    assert data["release_token"].startswith("TIDE-REL-")
+    assert data["release_token"].startswith("REL-")
 
 
 def test_redteam_4_split_transaction_smurfing_escalates_quorum(client):
@@ -202,11 +203,12 @@ def test_redteam_7_enclave_outage_fails_closed_with_circuit_breaker(client):
         },
     ).json()["id"]
 
-    container.enclave.simulate_outage = True
+    enrol(tc, "cfo")
+    container.verifier.simulate_outage = True
     for _ in range(3):
-        r = tc.post(f"/api/expenses/{exp_id}/sign", headers=_auth("token-cfo"))
+        r = sign(tc, exp_id, "cfo")
         assert r.status_code == 503
-    assert container.enclave.breaker.state == "OPEN"
+    assert container.verifier.breaker.state == "OPEN"
 
     # Evidence pack exports (JSON & CSV) remain available for auditors
     r_json = tc.get("/api/audit/export?fmt=json", headers=_auth("token-auditor"))

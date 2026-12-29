@@ -114,6 +114,27 @@ class SegregationOfDutiesPolicy:
         return PolicyDecision(allowed=True, code="OK", reason="SoD check passed.")
 
 
+class RejectionPolicy:
+    """Any committee member may refuse an open request. Refusing releases no money, so no seat is needed."""
+
+    def evaluate(self, expense: Expense, actor: Actor, config: PolicyConfig) -> PolicyDecision:
+        if expense.status in {ExpenseStatus.DISBURSED, ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}:
+            return PolicyDecision(
+                allowed=False,
+                code="TERMINAL_STATE",
+                reason=f"Expense {expense.id} is already in terminal state {expense.status.value}.",
+                compliance_ref="ITGC-ChangeControl",
+            )
+        if not actor.is_committee:
+            return PolicyDecision(
+                allowed=False,
+                code="NOT_COMMITTEE_MEMBER",
+                reason=f"Actor {actor.name} ({actor.role.value}) lacks committee authority.",
+                compliance_ref="ITGC-UAM",
+            )
+        return PolicyDecision(allowed=True, code="OK", reason="May reject.")
+
+
 class StageGatePolicy:
     """Only accepts a signature that fills a still-open mandatory seat (CFO, CCO/Auditor, CEO for VIP)."""
 

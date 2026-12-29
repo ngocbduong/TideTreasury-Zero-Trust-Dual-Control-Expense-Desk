@@ -19,3 +19,7 @@ __pycache__/
 AGENTS.md
 GEMINI.md
 scripts/validate_harness.py
+
+*.tamper.json
+tide-invites.html
+.models/

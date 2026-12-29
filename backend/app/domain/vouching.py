@@ -74,8 +74,8 @@ class BatchVouchingSummary:
     results: List[VouchingReport]
 
 
-def _parse_european_or_us_amount(raw: str) -> Optional[float]:
-    cleaned = raw.strip().replace(" ", "")
+def parse_amount(raw: str) -> Optional[float]:
+    cleaned = re.sub(r"\s", "", raw)
     if not cleaned:
         return None
     if "," in cleaned and "." in cleaned:
@@ -113,20 +113,24 @@ class DeterministicInvoiceParser:
     """Layout-Aware Spatial + Regex deterministic extractor for international/EU invoices (zero LLM)."""
 
     _INV_NO_RE = re.compile(
-        r"\b(?:invoice\s*(?:no\.?|number|#|ref)|document\s*(?:no\.?|#)|inv\.?\s*#)\s*[:\-]?\s*([A-Z0-9][A-Z0-9\-/]{3,24})",
+        r"(?:\b(?:invoice\s*(?:no\.?|number|#|ref)|rechnungs?\s*-?\s*(?:nummer|nr\.?)|document\s*(?:no\.?|#)|inv\.?\s*#"
+        r"|facture\s*n\s*[°ºo]?\.?|n\s*[°ºo]\.?\s*(?:de\s*)?facture|num[ée]ro\s*de\s*facture"
+        r"|(?:our|your)\s*reference|(?:notre|votre)\s*r[ée]f[ée]rence|unser\s*zeichen)|\|\s*\#)"
+        r"\s*[:\-]?\s*(?=[A-Z\-/]*\d)([A-Z0-9][A-Z0-9\-/]{3,24})",
         re.IGNORECASE,
     )
     _ISO_DATE_RE = re.compile(r"\b(20\d{2}-\d{2}-\d{2})\b")
     _EU_DATE_RE = re.compile(r"\b(\d{2})[./](\d{2})[./](20\d{2})\b")
     _TOTAL_RE = re.compile(
-        r"(?:grand\s+total|total\s+due|total\s+amount|amount\s+due|invoice\s+total|total)\s*[:\-]?\s*"
+        r"(?:grand\s*total|total\s*due|total\s*amount|amount\s*due|invoice\s*total|total"
+        r"|gesamtbetrag|gesamtsumme|rechnungsbetrag|endbetrag|zahlbetrag|total\s*ttc|net\s*[àa]\s*payer)\s*[:\-]?\s*"
         r"(?:EUR|USD|GBP|CHF|€|\$|£)?\s*([0-9]{1,3}(?:[.,\s][0-9]{3})*(?:[.,][0-9]{2})|[0-9]+(?:[.,][0-9]{2}))",
         re.IGNORECASE,
     )
     _PURE_AMOUNT_RE = re.compile(
         r"(?:EUR|USD|GBP|CHF|€|\$|£)?\s*([0-9]{1,3}(?:[.,\s][0-9]{3})*(?:[.,][0-9]{2})|[0-9]+(?:[.,][0-9]{2}))"
     )
-    _CURRENCY_RE = re.compile(r"\b(EUR|USD|GBP|CHF)\b|([€$£])")
+    _CURRENCY_RE = re.compile(r"(?<![A-Z])(EUR|USD|GBP|CHF)(?![A-Z])|([€$£])")
     _IBAN_RE = re.compile(r"\b([A-Z]{2}\d{2}[A-Z0-9]{11,28})\b")
 
     def _find_spatial_right_box(
@@ -192,19 +196,21 @@ class DeterministicInvoiceParser:
         # 3. Total Amount — prefer Spatial Row Match on multi-column OCR tables, fallback to regex
         total_amount: Optional[float] = None
         spatial_total_box = self._find_spatial_right_box(
-            box_list, r"(?:grand\s+total|total\s+due|total\s+amount|amount\s+due|invoice\s+total|total)"
+            box_list,
+            r"(?:grand\s*total|total\s*due|total\s*amount|amount\s*due|invoice\s*total|total"
+            r"|gesamtbetrag|gesamtsumme|rechnungsbetrag|endbetrag|zahlbetrag|total\s*ttc|net\s*[àa]\s*payer)",
         )
         if spatial_total_box:
             m_amt = self._PURE_AMOUNT_RE.search(spatial_total_box.text)
             if m_amt:
-                total_amount = _parse_european_or_us_amount(m_amt.group(1))
+                total_amount = parse_amount(m_amt.group(1))
                 field_boxes["AMOUNT"] = spatial_total_box
 
         if total_amount is None:
             total_matches = list(self._TOTAL_RE.finditer(content))
             if total_matches:
                 raw_amt_str = total_matches[-1].group(1)
-                total_amount = _parse_european_or_us_amount(raw_amt_str)
+                total_amount = parse_amount(raw_amt_str)
                 for b in reversed(box_list):
                     if raw_amt_str in b.text:
                         field_boxes["AMOUNT"] = b

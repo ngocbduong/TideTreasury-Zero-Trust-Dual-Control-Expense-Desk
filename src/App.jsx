@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useAuditScanner } from "./controllers/useAuditScanner.js";
-import { useExpenseDesk } from "./controllers/useExpenseDesk.js";
+import { isOpen, useExpenseDesk } from "./controllers/useExpenseDesk.js";
 import { CheckCircleIcon, ShieldAlertIcon } from "./icons.jsx";
 import { PageHeader } from "./views/PageHeader.jsx";
 import { Sidebar } from "./views/Sidebar.jsx";
@@ -15,14 +15,16 @@ import { LedgerPage } from "./views/audit/LedgerPage.jsx";
 import { PlanningPage } from "./views/audit/PlanningPage.jsx";
 import { SamplingPage } from "./views/audit/SamplingPage.jsx";
 import { VouchingPage } from "./views/audit/VouchingPage.jsx";
+import { AgentDraftPage } from "./views/payments/AgentDraftPage.jsx";
+import { ApprovalMatrixPage } from "./views/payments/ApprovalMatrixPage.jsx";
 import { ExpenseDeskView } from "./views/payments/ExpenseDeskView.jsx";
 import { MetricCards } from "./views/payments/MetricCards.jsx";
 import { SubmitRequisitionView } from "./views/payments/SubmitRequisitionView.jsx";
 import { ExploitSandboxView } from "./views/security/ExploitSandboxView.jsx";
 import { SecurityOverviewPage } from "./views/security/SecurityOverviewPage.jsx";
 
-export default function App() {
-  const desk = useExpenseDesk();
+export default function App({ signedInId, onSignOut }) {
+  const desk = useExpenseDesk(signedInId);
   const { currentActor, currentActorId, expenses, ledger, activePage, setActivePage, notification, actions } = desk;
   // Lives here so that audit results survive moving between pages
   const scanner = useAuditScanner(currentActorId);
@@ -41,13 +43,32 @@ export default function App() {
         <MetricCards metrics={desk.metrics} />
         <ExpenseDeskView
           expenses={expenses}
+          committee={desk.committee}
           currentActor={currentActor}
+          onOpenRoute={actions.openRoute}
           loading={desk.loading || Boolean(desk.loadError)}
           busy={desk.busy}
           onSignExpense={actions.signExpense}
-          onLoadDemo={actions.loadDemoExpenses}
+          onRejectExpense={actions.rejectExpense}
+          onLoadDemo={signedInId ? null : actions.loadDemoExpenses}
         />
       </>
+    ),
+    payments_matrix: () => (
+      <ApprovalMatrixPage
+        people={[...desk.committee, ...desk.operators, desk.rogueActor]}
+        committee={desk.committee}
+        currentActor={currentActor}
+        expenses={expenses}
+        selectedId={desk.selectedExpenseId}
+        loading={desk.loading}
+        disabled={desk.busy || desk.loading || Boolean(desk.loadError)}
+        onSelect={desk.setSelectedExpenseId}
+        onSwitchActor={signedInId ? null : desk.setCurrentActorId}
+        onSign={actions.signExpense}
+        onReject={actions.rejectExpense}
+        onPreviewQuorum={actions.previewQuorum}
+      />
     ),
     payments_new: () => (
       <SubmitRequisitionView
@@ -57,6 +78,10 @@ export default function App() {
         onCancel={() => setActivePage("payments_desk")}
       />
     ),
+    // Keyed by identity: drafts are private, so nothing may survive a switch
+    payments_draft: () => (
+      <AgentDraftPage key={currentActorId} actorId={currentActorId} notify={actions.notify} onSubmitted={actions.openRoute} />
+    ),
     audit_planning: () => <PlanningPage audit={audit} />,
     audit_cycles: () => <CyclesPage audit={audit} />,
     audit_ledger: () => <LedgerPage audit={audit} />,
@@ -64,11 +89,19 @@ export default function App() {
     audit_vouching: () => <VouchingPage audit={audit} />,
     audit_access: () => <AccessPage audit={audit} />,
     audit_trail: () => (
-      <AuditTrailPage entries={ledger} integrity={desk.integrity} onExport={actions.exportEvidence} />
+      <AuditTrailPage actorId={currentActorId} entries={ledger} integrity={desk.integrity} onExport={actions.exportEvidence} />
     ),
-    security_overview: () => <SecurityOverviewPage health={desk.health} ledger={ledger} />,
+    security_overview: () => (
+      <SecurityOverviewPage
+        health={desk.health}
+        ledger={ledger}
+        currentActor={currentActor}
+        canRevoke={desk.isCommittee}
+        notify={actions.notify}
+      />
+    ),
     security_attacks: () => (
-      <ExploitSandboxView exploitResults={desk.exploitResults} busy={desk.busy} onRunExploit={actions.runExploit} />
+      <ExploitSandboxView available={!signedInId} exploitResults={desk.exploitResults} busy={desk.busy} onRunExploit={actions.runExploit} />
     ),
   };
 
@@ -81,13 +114,14 @@ export default function App() {
         currentActor={currentActor}
         currentActorId={currentActorId}
         onSelectActor={desk.setCurrentActorId}
+        onSignOut={onSignOut}
       />
 
       <div className="app-body">
         <Sidebar
           activePage={activePage}
           onNavigate={setActivePage}
-          counts={{ payments_desk: expenses.length, audit_trail: ledger?.length }}
+          counts={{ payments_desk: expenses.filter(isOpen).length, audit_trail: ledger?.length }}
         />
 
         <main className="main-content">

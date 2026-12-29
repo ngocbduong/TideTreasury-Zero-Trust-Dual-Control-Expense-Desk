@@ -16,6 +16,29 @@ export function seatLabel(roles) {
   return { name: SEAT_NAMES[roles[0]], who: roles.map((r) => ROLE_TITLES[r]).join(" or ") };
 }
 
+/** Seats without a signature, with the people who could fill them. The server still decides on every signature. */
+export function openSeats(expense, committee) {
+  const signed = new Set(expense.signatures.map((s) => s.signer_id));
+  return expense.approval.seats
+    .filter((seat) => !seat.signed_by)
+    .map((seat) => ({
+      seat,
+      people: committee.filter((p) => seat.roles.includes(p.role) && p.id !== expense.requester_id && !signed.has(p.id)),
+    }));
+}
+
+const CLOSED_LABELS = { DISBURSED: "Paid", REJECTED: "Rejected", BLOCKED: "Blocked" };
+
+/** Who the request is waiting for now: the first open seat. */
+export function pendingLabel(expense, committee) {
+  if (CLOSED_LABELS[expense.status]) return CLOSED_LABELS[expense.status];
+  const [next] = openSeats(expense, committee);
+  if (!next) return "Release";
+  if (next.people.length === 0) return `Nobody: the requester holds the only ${next.seat.roles.join(" / ")} key`;
+  if (next.people.length > 2) return seatLabel(next.seat.roles).who;
+  return next.people.map((p) => `${p.name} (${p.role})`).join(" or ");
+}
+
 export function tierFor(requiredQuorum) {
   if (requiredQuorum >= 3) return { label: "Tier 3 · 3 signatures", badgeClass: "badge-doa-t3" };
   if (requiredQuorum === 2) return { label: "Tier 2 · 2 signatures", badgeClass: "badge-doa-t2" };

@@ -29,6 +29,7 @@ class Role(str, Enum):
     AUDITOR = "AUDITOR"
     OPERATOR = "OPERATOR"
     SYSADMIN = "SYSADMIN"
+    AGENT = "AGENT"  # AI agent: prepares drafts, never submits or signs
 
 
 COMMITTEE_ROLES: FrozenSet[Role] = frozenset({Role.CEO, Role.CFO, Role.CCO, Role.AUDITOR})
@@ -39,7 +40,6 @@ class Actor:
     id: str
     name: str
     role: Role
-    key_id: str
     department: str = ""
 
     @property
@@ -55,6 +55,7 @@ class SignatureRecord:
     key_id: str
     signature_hex: str
     signed_at: str
+    algorithm: str = "SIMULATED"  # rows written before real signatures; they never verify
 
 
 @dataclass(frozen=True)
@@ -87,6 +88,8 @@ class PolicyConfig:
     standard_quorum: int = 2
     vip_quorum: int = 3
     split_tx_window_hours: int = 24
+    # Small requests one person may raise per window, across all accounts, before a second signature is needed
+    requester_window_limit_usd: float = 10_000.0
     # SoD conflict pairs: an actor holding role A cannot also perform action/role B
     sod_conflict_roles: Tuple[Tuple[Role, Role], ...] = (
         (Role.OPERATOR, Role.AUDITOR),
@@ -124,6 +127,10 @@ class Expense:
     risk_flags: List[RiskFlag] = field(default_factory=list)
     release_token: Optional[str] = None
     idempotency_key: Optional[str] = None
+    prepared_by: Optional[str] = None  # model that drafted the request; requester_id is always a person
+    invoice_sha256: Optional[str] = None
+    rejected_by: Optional[str] = None
+    rejection_reason: Optional[str] = None
     version: int = 1
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 

@@ -1,17 +1,21 @@
 import React from "react";
-import { CheckCircleIcon, KeyIcon, LockIcon, ShieldAlertIcon, ShieldCheckIcon } from "../../icons.jsx";
-import { formatMoney, seatLabel, tierFor } from "./approvalLabels.js";
+import { CheckCircleIcon, KeyIcon, ShieldAlertIcon, ShieldCheckIcon, XCircleIcon } from "../../icons.jsx";
+import { formatMoney, pendingLabel, seatLabel, tierFor } from "./approvalLabels.js";
+import { DecisionActions } from "./DecisionActions.jsx";
+import { SignatureEvidence } from "./SignatureEvidence.jsx";
 
-export function ExpenseDeskView({ expenses, currentActor, loading, busy, onSignExpense, onLoadDemo }) {
+export function ExpenseDeskView({ expenses, committee, currentActor, loading, busy, onSignExpense, onRejectExpense, onLoadDemo, onOpenRoute }) {
   return (
     <div className="expense-list">
       {expenses.length === 0 && !loading && (
         <div className="expense-card empty-state">
           <h3>No payment requests yet</h3>
-          <p>Create one with New request, or submit six sample requests as Alice and James.</p>
-          <button className="btn btn-primary" onClick={onLoadDemo} disabled={busy}>
-            {busy ? "Submitting..." : "Submit sample requests"}
-          </button>
+          <p>Create one with New request{onLoadDemo && ", or submit six sample requests as Alice and James"}.</p>
+          {onLoadDemo && (
+            <button className="btn btn-primary" onClick={onLoadDemo} disabled={busy}>
+              {busy ? "Submitting..." : "Submit sample requests"}
+            </button>
+          )}
         </div>
       )}
 
@@ -19,9 +23,12 @@ export function ExpenseDeskView({ expenses, currentActor, loading, busy, onSignE
         <ExpenseCard
           key={expense.id}
           expense={expense}
+          committee={committee}
           currentActor={currentActor}
+          onOpenRoute={() => onOpenRoute(expense.id)}
           disabled={busy || loading}
-          onSign={() => onSignExpense(expense)}
+          onSign={onSignExpense}
+          onReject={onRejectExpense}
         />
       ))}
     </div>
@@ -39,7 +46,7 @@ const STATUS_BADGES = {
 
 const CLOSED_STATUSES = new Set(["DISBURSED", "REJECTED", "BLOCKED"]);
 
-function ExpenseCard({ expense, currentActor, disabled, onSign }) {
+function ExpenseCard({ expense, committee, currentActor, disabled, onOpenRoute, onSign, onReject }) {
   const { approval } = expense;
   const isClosed = CLOSED_STATUSES.has(expense.status);
   const tier = tierFor(approval.required_quorum);
@@ -55,6 +62,7 @@ function ExpenseCard({ expense, currentActor, disabled, onSign }) {
             </span>
             <span className={tier.badgeClass}>{tier.label}</span>
             {expense.priority === "EMERGENCY_VIP" && <span className="badge-blocked">VIP mandate</span>}
+            {expense.prepared_by && <span className="badge-pending">Drafted by AI, checked by {expense.requester_name}</span>}
           </div>
           <h3 className="expense-payee">{expense.payee}</h3>
           <p className="expense-purpose">{expense.purpose}</p>
@@ -79,6 +87,13 @@ function ExpenseCard({ expense, currentActor, disabled, onSign }) {
         </div>
       )}
 
+      {expense.rejection_reason && (
+        <div className="result-box blocked">
+          <XCircleIcon className="w-4 h-4" />
+          <span>Rejected by {expense.rejected_by}: {expense.rejection_reason}</span>
+        </div>
+      )}
+
       {expense.risk_flags.map((flag) => (
         <div key={flag.rule_id} className="notice-amber">
           <ShieldAlertIcon className="w-4 h-4" />
@@ -91,6 +106,8 @@ function ExpenseCard({ expense, currentActor, disabled, onSign }) {
           <div className="quorum-status-label">
             <KeyIcon className="w-4 h-4" />
             <span>{expense.signatures.length} of {approval.required_quorum} signatures</span>
+            {!isClosed && <span>· Pending with <strong>{pendingLabel(expense, committee)}</strong></span>}
+            <button className="link-button" onClick={onOpenRoute}>View route</button>
           </div>
           <span className={badge.className}>{badge.label}</span>
         </div>
@@ -114,40 +131,10 @@ function ExpenseCard({ expense, currentActor, disabled, onSign }) {
           })}
         </div>
 
-        <details className="crypto-details">
-          <summary>Cryptographic evidence</summary>
-          <dl>
-            <dt>Payment digest (SHA-256)</dt>
-            <dd>{expense.digest_hash}</dd>
-            {expense.signatures.map((sig) => (
-              <React.Fragment key={sig.signer_id}>
-                <dt>{sig.signer_name} · {sig.key_id}</dt>
-                <dd>{sig.signature_hex}</dd>
-              </React.Fragment>
-            ))}
-            {expense.release_token && (
-              <>
-                <dt>Release token</dt>
-                <dd>{expense.release_token}</dd>
-              </>
-            )}
-          </dl>
-        </details>
+        <SignatureEvidence expense={expense} actorId={currentActor.id} />
 
         {!isClosed && (
-          <div className="sign-row">
-            <span className={approval.can_sign ? "sign-hint ready" : "sign-hint"}>
-              {approval.can_sign ? (
-                `You can sign as ${currentActor.role}. Signatures may be given in any order.`
-              ) : (
-                <><LockIcon className="w-4 h-4" /> {approval.reason}</>
-              )}
-            </span>
-            <button className="btn btn-sign" disabled={disabled || !approval.can_sign} onClick={onSign}>
-              <KeyIcon className="w-4 h-4" />
-              {approval.code === "DUPLICATE_SIGNATURE" ? "Signed" : "Sign payment"}
-            </button>
-          </div>
+          <DecisionActions expense={expense} currentActor={currentActor} disabled={disabled} onSign={onSign} onReject={onReject} />
         )}
       </div>
     </article>

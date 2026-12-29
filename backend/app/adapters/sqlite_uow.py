@@ -6,9 +6,11 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.domain.agent import AgentRun, DraftStatus, EvidenceStatus, ExpenseDraft, FieldEvidence
 from app.domain.erp_scanner import ExpectedPattern
 from app.domain.ledger import GENESIS_HASH, compute_entry_hash
 from app.domain.models import (
@@ -20,6 +22,7 @@ from app.domain.models import (
     Role,
     SignatureRecord,
 )
+from app.domain.signing import SigningKey
 from app.ports.repositories import ConcurrencyConflictError
 
 
@@ -44,7 +47,11 @@ CREATE TABLE IF NOT EXISTS expenses (
     release_token TEXT,
     idempotency_key TEXT UNIQUE,
     version INTEGER NOT NULL DEFAULT 1,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    prepared_by TEXT,
+    invoice_sha256 TEXT,
+    rejected_by TEXT,
+    rejection_reason TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_expenses_iban_created
@@ -86,6 +93,35 @@ CREATE TABLE IF NOT EXISTS expected_patterns (
     created_at TEXT NOT NULL,
     UNIQUE(pattern_type, pattern_value)
 );
+
+-- Drafts and traces hold invoice text, so unlike the ledger they can be deleted
+CREATE TABLE IF NOT EXISTS expense_drafts (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    body_json TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_drafts_owner ON expense_drafts (owner_id, created_at);
+
+CREATE TABLE IF NOT EXISTS signing_keys (
+    id TEXT PRIMARY KEY,
+    actor_id TEXT NOT NULL,
+    actor_name TEXT NOT NULL,
+    public_key TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    revoked_at TEXT,
+    revoked_by TEXT
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_one_active_key ON signing_keys (actor_id) WHERE revoked_at IS NULL;
+
+CREATE TABLE IF NOT EXISTS agent_runs (
+    id TEXT PRIMARY KEY,
+    owner_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    body_json TEXT NOT NULL
+);
 """
 
 
@@ -93,6 +129,11 @@ def init_database(db_path: str | Path) -> None:
     conn = sqlite3.connect(str(db_path))
     try:
         conn.executescript(_SCHEMA_SQL)
+        # Databases created before these columns existed
+        present = {row[1] for row in conn.execute("PRAGMA table_info(expenses)")}
+        for column in ("prepared_by", "invoice_sha256", "rejected_by", "rejection_reason"):
+            if column not in present:
+                conn.execute(f"ALTER TABLE expenses ADD COLUMN {column} TEXT")
         conn.commit()
     finally:
         conn.close()
@@ -107,6 +148,7 @@ def _row_to_expense(row: sqlite3.Row) -> Expense:
             key_id=s["key_id"],
             signature_hex=s["signature_hex"],
             signed_at=s["signed_at"],
+            algorithm=s.get("algorithm", "SIMULATED"),
         )
         for s in json.loads(row["signatures_json"])
     ]
@@ -140,6 +182,10 @@ def _row_to_expense(row: sqlite3.Row) -> Expense:
         idempotency_key=row["idempotency_key"],
         version=row["version"],
         created_at=row["created_at"],
+        prepared_by=row["prepared_by"],
+        invoice_sha256=row["invoice_sha256"],
+        rejected_by=row["rejected_by"],
+        rejection_reason=row["rejection_reason"],
     )
 
 
@@ -170,6 +216,7 @@ class _SQLiteExpenseRepo:
                 "key_id": s.key_id,
                 "signature_hex": s.signature_hex,
                 "signed_at": s.signed_at,
+                "algorithm": s.algorithm,
             }
             for s in expense.signatures
         ])
@@ -188,14 +235,17 @@ class _SQLiteExpenseRepo:
                 id, payee, iban_or_account, amount, currency, category, priority,
                 invoice_ref, purpose, requester_id, requester_name, digest_hash,
                 required_quorum, status, signatures_json, risk_flags_json,
-                release_token, idempotency_key, version, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                release_token, idempotency_key, version, created_at,
+                prepared_by, invoice_sha256, rejected_by, rejection_reason
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 status = excluded.status,
                 signatures_json = excluded.signatures_json,
                 risk_flags_json = excluded.risk_flags_json,
                 release_token = excluded.release_token,
                 required_quorum = excluded.required_quorum,
+                rejected_by = excluded.rejected_by,
+                rejection_reason = excluded.rejection_reason,
                 version = excluded.version
             WHERE expenses.version = excluded.version - 1
             """,
@@ -206,6 +256,7 @@ class _SQLiteExpenseRepo:
                 expense.requester_name, expense.digest_hash, expense.required_quorum,
                 expense.status.value, sigs_json, flags_json, expense.release_token,
                 expense.idempotency_key, expense.version, expense.created_at,
+                expense.prepared_by, expense.invoice_sha256, expense.rejected_by, expense.rejection_reason,
             ),
         )
         if cur.rowcount == 0:
@@ -354,6 +405,70 @@ class _SQLiteExpectedPatternRepo:
         return cur.rowcount > 0
 
 
+class _SQLiteAgentRepo:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def _save(self, table: str, item: ExpenseDraft | AgentRun) -> None:
+        self._conn.execute(
+            f"INSERT INTO {table} (id, owner_id, created_at, body_json) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET body_json = excluded.body_json",
+            (item.id, item.owner_id, item.created_at, json.dumps(asdict(item))),
+        )
+
+    def save_draft(self, draft: ExpenseDraft) -> None:
+        self._save("expense_drafts", draft)
+
+    def save_run(self, run: AgentRun) -> None:
+        self._save("agent_runs", run)
+
+    def get_draft(self, draft_id: str) -> Optional[ExpenseDraft]:
+        row = self._conn.execute("SELECT body_json FROM expense_drafts WHERE id = ?", (draft_id,)).fetchone()
+        return self._to_draft(row) if row else None
+
+    def list_drafts(self, owner_id: str) -> List[ExpenseDraft]:
+        rows = self._conn.execute(
+            "SELECT body_json FROM expense_drafts WHERE owner_id = ? ORDER BY created_at DESC", (owner_id,)
+        )
+        return [self._to_draft(row) for row in rows.fetchall()]
+
+    def get_run(self, run_id: str) -> Optional[AgentRun]:
+        row = self._conn.execute("SELECT body_json FROM agent_runs WHERE id = ?", (run_id,)).fetchone()
+        return AgentRun(**json.loads(row["body_json"])) if row else None
+
+    @staticmethod
+    def _to_draft(row: sqlite3.Row) -> ExpenseDraft:
+        body = json.loads(row["body_json"])
+        body["status"] = DraftStatus(body["status"])
+        body["evidence"] = [
+            FieldEvidence(**{**item, "status": EvidenceStatus(item["status"])}) for item in body["evidence"]
+        ]
+        return ExpenseDraft(**body)
+
+
+class _SQLiteSigningKeyRepo:
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self._conn = conn
+
+    def add(self, key: SigningKey) -> None:
+        self._conn.execute(
+            "INSERT INTO signing_keys (id, actor_id, actor_name, public_key, created_at) VALUES (?, ?, ?, ?, ?)",
+            (key.id, key.actor_id, key.actor_name, key.public_key, key.created_at),
+        )
+
+    def list_all(self) -> List[SigningKey]:
+        rows = self._conn.execute("SELECT * FROM signing_keys ORDER BY created_at")
+        return [SigningKey(**dict(row)) for row in rows.fetchall()]
+
+    def active_for(self, actor_id: str) -> Optional[SigningKey]:
+        return next((k for k in self.list_all() if k.actor_id == actor_id and k.revoked_at is None), None)
+
+    def mark_revoked(self, key: SigningKey) -> None:
+        self._conn.execute(
+            "UPDATE signing_keys SET revoked_at = ?, revoked_by = ? WHERE id = ?", (key.revoked_at, key.revoked_by, key.id)
+        )
+
+
 class SQLiteUnitOfWork:
     """Atomic Unit of Work guaranteeing Expense state + Audit Ledger commit together."""
 
@@ -369,6 +484,8 @@ class SQLiteUnitOfWork:
         self.expenses_write = repo
         self.audit_ledger = _SQLiteAuditLedgerRepo(self._conn)
         self.expected_patterns = _SQLiteExpectedPatternRepo(self._conn)
+        self.agent = _SQLiteAgentRepo(self._conn)
+        self.signing_keys = _SQLiteSigningKeyRepo(self._conn)
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

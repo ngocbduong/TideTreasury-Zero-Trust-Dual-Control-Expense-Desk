@@ -5,7 +5,6 @@
       "name": "Evelyn Vance-Cross",
       "title": "Chief Executive Officer (CEO)",
       "department": "Office of the Chief Executive",
-      "keyId": "TIDE-KEY-ED25519-CEO-0001",
       "avatar": "EV",
       "color": "#6366f1",
       "role": "CEO"
@@ -15,7 +14,6 @@
       "name": "Marcus Vance",
       "title": "Chief Financial Officer (CFO)",
       "department": "Executive Finance",
-      "keyId": "TIDE-KEY-ED25519-CFO-9041",
       "avatar": "MV",
       "color": "#3b82f6",
       "role": "CFO"
@@ -25,7 +23,6 @@
       "name": "Elena Rostova",
       "title": "Chief Compliance Officer (CCO)",
       "department": "Risk & Governance",
-      "keyId": "TIDE-KEY-ED25519-CCO-4412",
       "avatar": "ER",
       "color": "#10b981",
       "role": "CCO"
@@ -35,7 +32,6 @@
       "name": "David Kim",
       "title": "Independent Lead Auditor",
       "department": "Internal Audit Committee",
-      "keyId": "TIDE-KEY-ED25519-AUD-7783",
       "avatar": "DK",
       "color": "#8b5cf6",
       "role": "AUDITOR"
@@ -47,7 +43,6 @@
       "name": "Alice Chen",
       "title": "Senior Treasury Operations Lead",
       "department": "Treasury Desk",
-      "keyId": "TIDE-KEY-ED25519-OPS-1102",
       "avatar": "AC",
       "color": "#ec4899",
       "role": "OPERATOR"
@@ -57,7 +52,6 @@
       "name": "James Jackson",
       "title": "Head of Infrastructure Engineering",
       "department": "Core Systems",
-      "keyId": "TIDE-KEY-ED25519-INFRA-5531",
       "avatar": "JJ",
       "color": "#f59e0b",
       "role": "OPERATOR"
@@ -68,7 +62,6 @@
     "name": "Vulnerable IT SuperAdmin",
     "title": "Systems & Database Administrator",
     "department": "IT Infrastructure",
-    "keyId": "SYSADMIN-LOCAL-ROOT-0001",
     "avatar": "RA",
     "color": "#ef4444",
     "role": "SYSADMIN"

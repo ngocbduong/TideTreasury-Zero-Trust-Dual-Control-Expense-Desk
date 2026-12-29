@@ -2,6 +2,7 @@ import React from "react";
 import { LockIcon } from "../../icons.jsx";
 import { LedgerTable } from "../LedgerTable.jsx";
 import { PageHeader } from "../PageHeader.jsx";
+import { SigningKeys } from "./SigningKeys.jsx";
 
 function StatusTile({ label, value, tone, note }) {
   return (
@@ -13,9 +14,10 @@ function StatusTile({ label, value, tone, note }) {
   );
 }
 
-export function SecurityOverviewPage({ health, ledger }) {
+export function SecurityOverviewPage({ health, ledger, currentActor, canRevoke, notify }) {
   const blocked = ledger?.filter((entry) => entry.action.startsWith("BLOCKED_"));
-  const signingUp = health?.enclave_circuit === "CLOSED";
+  const tide = health?.auth_mode === "tidecloak";
+  const signingUp = health?.signature_check === "CLOSED";
 
   return (
     <>
@@ -32,10 +34,10 @@ export function SecurityOverviewPage({ health, ledger }) {
           note={health ? `${health.ledger_entries} chained entries checked` : "Backend not reachable"}
         />
         <StatusTile
-          label="Signing service"
+          label="Signature check"
           value={!health ? "—" : signingUp ? "Available" : "Halted"}
           tone={!health ? "neutral" : signingUp ? "good" : "bad"}
-          note="If it fails, payments stop instead of passing unsigned"
+          note="ECDSA P-256. If it fails, payments stop instead of passing unsigned"
         />
         <StatusTile
           label="Refused signatures"
@@ -45,9 +47,9 @@ export function SecurityOverviewPage({ health, ledger }) {
         />
         <StatusTile
           label="Sign-in"
-          value="Demo"
-          tone="warn"
-          note="Identity switcher with test tokens, not TideCloak"
+          value={!health ? "—" : tide ? "TideCloak" : "Demo"}
+          tone={!health ? "neutral" : tide ? "good" : "warn"}
+          note={tide ? "Every request needs a token and proof of its key" : "Identity switcher with test tokens, not real sign-in"}
         />
       </div>
 
@@ -90,6 +92,8 @@ export function SecurityOverviewPage({ health, ledger }) {
           </table>
         </div>
       </section>
+
+      <SigningKeys currentActor={currentActor} canRevoke={canRevoke} notify={notify} />
 
       <section className="card page-section">
         <h3>Refused signatures</h3>

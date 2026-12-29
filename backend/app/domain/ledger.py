@@ -7,31 +7,33 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Sequence
 
-from .models import AuditEntry
+from .models import AuditEntry, Expense
 
 GENESIS_HASH = "GENESIS_BLOCK_TIDETREASURY_V2"
 # v2 hashes also cover actor_name and verified; unprefixed hashes are entries written before that.
 HASH_V2_PREFIX = "v2:"
 
 
-def compute_expense_digest(
-    *,
-    payee: str,
-    iban_or_account: str,
-    amount: float,
-    currency: str,
-    invoice_ref: str,
-    requester_id: str,
-) -> str:
-    """Deterministic SHA-256 digest of immutable financial disbursement fields."""
+def compute_expense_digest(expense: Expense) -> str:
+    """SHA-256 of everything an approver reads. Signatures cover this value.
+
+    v2 added category, priority, purpose, prepared_by and invoice_sha256. Requests stored
+    earlier keep the digest their signers signed; it is never recomputed for them.
+    """
     canonical = json.dumps(
         {
-            "payee": payee.strip(),
-            "iban_or_account": iban_or_account.strip().upper(),
-            "amount": round(float(amount), 2),
-            "currency": currency.strip().upper(),
-            "invoice_ref": invoice_ref.strip(),
-            "requester_id": requester_id.strip(),
+            "digest_version": 2,
+            "payee": expense.payee,
+            "iban_or_account": expense.iban_or_account,
+            "amount": expense.amount,
+            "currency": expense.currency,
+            "invoice_ref": expense.invoice_ref,
+            "requester_id": expense.requester_id,
+            "category": expense.category,
+            "priority": expense.priority.value,
+            "purpose": expense.purpose,
+            "prepared_by": expense.prepared_by,
+            "invoice_sha256": expense.invoice_sha256,
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -54,6 +56,27 @@ def compute_entry_hash(
     legacy: bool = False,
 ) -> str:
     """Compute chained SHA-256 hash binding this entry to `prev_hash`."""
+    payload = _payload(
+        seq_id=seq_id, timestamp=timestamp, actor_id=actor_id, action=action, expense_id=expense_id, details=details,
+        prev_hash=prev_hash, actor_name=actor_name, verified=verified, metadata=metadata, legacy=legacy,
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return digest if legacy else HASH_V2_PREFIX + digest
+
+
+def entry_payload(entry: AuditEntry) -> str:
+    """The text that was hashed for a stored entry."""
+    return _payload(
+        seq_id=entry.seq_id, timestamp=entry.timestamp, actor_id=entry.actor_id, action=entry.action,
+        expense_id=entry.expense_id, details=entry.details, prev_hash=entry.prev_hash, actor_name=entry.actor_name,
+        verified=entry.verified, metadata=entry.metadata, legacy=not entry.entry_hash.startswith(HASH_V2_PREFIX),
+    )
+
+
+def _payload(
+    *, seq_id: int, timestamp: str, actor_id: str, action: str, expense_id: Optional[str], details: str,
+    prev_hash: str, actor_name: str, verified: bool, metadata: Optional[Dict[str, Any]], legacy: bool,
+) -> str:
     fields: Dict[str, Any] = {
         "seq_id": seq_id,
         "timestamp": timestamp,
@@ -67,9 +90,7 @@ def compute_entry_hash(
     if not legacy:
         fields["actor_name"] = actor_name
         fields["verified"] = verified
-    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"))
-    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
-    return digest if legacy else HASH_V2_PREFIX + digest
+    return json.dumps(fields, sort_keys=True, separators=(",", ":"))
 
 
 @dataclass(frozen=True)

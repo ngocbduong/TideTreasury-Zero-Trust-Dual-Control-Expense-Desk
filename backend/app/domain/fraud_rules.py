@@ -5,7 +5,10 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import List, Protocol, Sequence
 
-from .models import Expense, PolicyConfig, Priority, RiskFlag, UnsupportedCurrencyError
+from .models import Expense, ExpenseStatus, PolicyConfig, Priority, RiskFlag, UnsupportedCurrencyError
+
+# Money that will never leave cannot be part of a split or a duplicate payment
+_NEVER_PAID = {ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}
 
 
 class FraudRule(Protocol):
@@ -42,7 +45,7 @@ class SplitTransactionRule:
         same_account_sum = candidate_usd
         matched_ids: List[str] = []
         for prev in recent_expenses:
-            if prev.id == candidate.id:
+            if prev.id == candidate.id or prev.status in _NEVER_PAID:
                 continue
             if prev.iban_or_account.strip().upper() != candidate.iban_or_account.strip().upper():
                 continue
@@ -74,6 +77,56 @@ class SplitTransactionRule:
         return []
 
 
+class RequesterCumulativeRule:
+    """Detects one requester spreading small requests over several accounts to stay below the threshold.
+
+    Requests at or above the threshold are left out: they already need two signatures, and counting
+    them would flag every small request made on the same day.
+    """
+
+    rule_id = "FRAUD-REQUESTER-CUMULATIVE"
+
+    def evaluate(
+        self,
+        candidate: Expense,
+        recent_expenses: Sequence[Expense],
+        config: PolicyConfig,
+    ) -> List[RiskFlag]:
+        total = config.to_usd(candidate.amount, candidate.currency)
+        if total >= config.high_value_threshold_usd:
+            return []
+        cutoff = datetime.fromisoformat(candidate.created_at) - timedelta(hours=config.split_tx_window_hours)
+
+        count = 1
+        for prev in recent_expenses:
+            if prev.id == candidate.id or prev.requester_id != candidate.requester_id or prev.status in _NEVER_PAID:
+                continue
+            try:
+                if datetime.fromisoformat(prev.created_at) < cutoff:
+                    continue
+                prev_usd = config.to_usd(prev.amount, prev.currency)
+            except ValueError:  # unreadable date, or a currency that predates the allow-list
+                continue
+            if prev_usd < config.high_value_threshold_usd:
+                total += prev_usd
+                count += 1
+
+        if count == 1 or total < config.requester_window_limit_usd:
+            return []
+        return [
+            RiskFlag(
+                rule_id=self.rule_id,
+                severity="HIGH",
+                message=(
+                    f"{candidate.requester_name} raised {count} small requests within "
+                    f"{config.split_tx_window_hours}h, total ${total:,.2f} "
+                    f"(limit ${config.requester_window_limit_usd:,.0f}). A second signature is required."
+                ),
+                compliance_ref="Audit Data Analytics / Anti-Threshold Bypass",
+            )
+        ]
+
+
 class DuplicateInvoiceRule:
     """Detects duplicate invoice references across non-rejected disbursements."""
 
@@ -90,7 +143,7 @@ class DuplicateInvoiceRule:
             return []
         dups = [
             e.id for e in recent_expenses
-            if e.id != candidate.id and e.invoice_ref.strip().upper() == inv
+            if e.id != candidate.id and e.status not in _NEVER_PAID and e.invoice_ref.strip().upper() == inv
         ]
         if dups:
             return [
@@ -140,6 +193,7 @@ class FraudScreeningEngine:
         self._rules: List[FraudRule] = list(
             rules if rules is not None else [
                 SplitTransactionRule(),
+                RequesterCumulativeRule(),
                 DuplicateInvoiceRule(),
                 OffHoursUrgentRule(),
             ]

@@ -26,7 +26,7 @@ if /i "%~1"=="login" (
   )
 )
 set PYTHONPATH=.
-start "TideTreasury API" /d backend cmd /k .venv\Scripts\python -m uvicorn app.adapters.http_api:app --port 8000
+start "TideTreasury API" /d backend cmd /k .venv\Scripts\python -m uvicorn app.main:app --port 8000
 echo Waiting for the backend...
 curl -s -o nul --retry 60 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/api/health
 if errorlevel 1 (

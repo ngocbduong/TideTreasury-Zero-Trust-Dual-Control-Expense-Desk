@@ -8,11 +8,12 @@ from dataclasses import replace
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS
-from app.adapters.http_api import _SAMPLE_CYCLE_CSV, _SAMPLE_JET_CSV, _SAMPLE_TB_CSV, create_app
+from app.adapters.demo_identity import DEFAULT_ACTORS
+from app.adapters.http.examples import SAMPLE_CYCLE_CSV, SAMPLE_JET_CSV, SAMPLE_TB_CSV
 from app.adapters.sqlite_uow import SQLiteUnitOfWork
 from app.domain.ledger import GENESIS_HASH, compute_entry_hash, verify_chain
 from app.domain.models import AuditEntry, SignatureRecord
+from app.main import create_app
 from app.ports.repositories import ConcurrencyConflictError
 from signing import sign
 
@@ -101,16 +102,17 @@ def test_audit_evidence_is_closed_to_non_committee(api, path):
 def test_stale_write_is_rejected_instead_of_dropping_a_signature(api):
     tc, db, container = api
     exp_id = _submit(tc, 50_000).json()["id"]
-    with SQLiteUnitOfWork(db) as a, SQLiteUnitOfWork(db) as b:
-        first, stale = a.expenses_read.get_by_id(exp_id), b.expenses_read.get_by_id(exp_id)
-        for exp, who in ((first, "cfo"), (stale, "cco")):
-            actor = DEFAULT_ACTORS[f"token-{who}"]
-            exp.signatures.append(SignatureRecord(actor.id, actor.name, actor.role, "key", "00", "now"))
-            exp.version += 1
-        a.expenses_write.save(first)
-        a.commit()
-        with pytest.raises(ConcurrencyConflictError):
-            b.expenses_write.save(stale)
+    with SQLiteUnitOfWork(db) as uow:
+        first, stale = uow.expenses_read.get_by_id(exp_id), uow.expenses_read.get_by_id(exp_id)
+    for exp, who in ((first, "cfo"), (stale, "cco")):
+        actor = DEFAULT_ACTORS[f"token-{who}"]
+        exp.signatures.append(SignatureRecord(actor.id, actor.name, actor.role, "key", "00", "now"))
+        exp.version += 1
+    with SQLiteUnitOfWork(db) as uow:
+        uow.expenses_write.save(first)
+        uow.commit()
+    with SQLiteUnitOfWork(db) as uow, pytest.raises(ConcurrencyConflictError):
+        uow.expenses_write.save(stale)
     with SQLiteUnitOfWork(db) as uow:
         assert [s.signer_id for s in uow.expenses_read.get_by_id(exp_id).signatures] == ["approver-cfo"]
 
@@ -150,10 +152,10 @@ _BAD_COLUMNS = "foo,bar\n1,2\n3,4\n"
         ("scanner/sap-sod", _BAD_COLUMNS, {}, "a.csv"),
         ("planning/analytical-review", _BAD_COLUMNS, {}, "a.csv"),
         ("audit/cycles/analyze", _BAD_COLUMNS, {}, "a.csv"),
-        ("scanner/journal-entries", _SAMPLE_JET_CSV.replace("50000.00", "abc"), {}, "a.csv"),
-        ("scanner/journal-entries", _SAMPLE_JET_CSV.replace("50000.00", "nan"), {}, "a.csv"),
-        ("planning/analytical-review", _SAMPLE_TB_CSV, {"benchmark": "zzz"}, "a.csv"),
-        ("audit/cycles/analyze", _SAMPLE_CYCLE_CSV, {"fiscal_year_end": "nope"}, "a.csv"),
+        ("scanner/journal-entries", SAMPLE_JET_CSV.replace("50000.00", "abc"), {}, "a.csv"),
+        ("scanner/journal-entries", SAMPLE_JET_CSV.replace("50000.00", "nan"), {}, "a.csv"),
+        ("planning/analytical-review", SAMPLE_TB_CSV, {"benchmark": "zzz"}, "a.csv"),
+        ("audit/cycles/analyze", SAMPLE_CYCLE_CSV, {"fiscal_year_end": "nope"}, "a.csv"),
         ("scanner/sap-sod", "this is not a zip archive", {}, "a.xlsx"),
     ],
 )
@@ -179,7 +181,7 @@ def test_mus_sample_carries_posting_date_so_batch_vouching_checks_it(api):
     tc, _, _ = api
     sampling = tc.post(
         "/api/scanner/audit-sampling", headers=_auth("auditor"),
-        json={"csv_content": _SAMPLE_JET_CSV, "sample_size": 2},
+        json={"csv_content": SAMPLE_JET_CSV, "sample_size": 2},
     ).json()
     doc = next(d for d in sampling["mus_sample"]["selected_docs"] if d["doc_number"] == "BKPF-0001")
     invoice = b"Invoice No: BKPF-0001\nDate: 2027-01-03\nGrand Total: EUR 50,000.00\n"

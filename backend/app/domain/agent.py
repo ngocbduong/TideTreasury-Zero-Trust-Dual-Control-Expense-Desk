@@ -17,7 +17,6 @@ from .models import PolicyConfig, RiskFlag, UnsupportedCurrencyError
 from .policies import PolicyDecision
 from .vouching import DeterministicInvoiceParser, parse_amount
 
-
 # ── Mandate ──────────────────────────────────────────────────────────────────
 
 

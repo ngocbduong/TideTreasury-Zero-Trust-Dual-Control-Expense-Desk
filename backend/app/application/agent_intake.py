@@ -262,7 +262,7 @@ class AgentIntakeService:
         priority: Priority,
         reviewed_fields: Sequence[str],
     ) -> Expense:
-        """Submits the values the employee settled on, in the employee's name."""
+        """Submits the values the employee settled on, in the employee's name. All of it is saved, or nothing."""
         with self._uow_factory() as uow:
             draft = self._owned(uow, draft_id, owner)
             if draft.status is DraftStatus.DISCARDED:
@@ -279,20 +279,19 @@ class AgentIntakeService:
                     self._reconciler, values, draft.values, draft.invoice_text, draft.source, known
                 )
 
-        # The draft id is the idempotency key, so a retry after a crash cannot create a second payment
-        expense = self._disbursement.submit(
-            SubmitExpenseCommand(
-                **values,
-                priority=priority,
-                idempotency_key=f"draft:{draft.id}",
-                prepared_by=draft.model,
-                invoice_sha256=draft.invoice_sha256,
-                review_flags=flags_for_approvers(final_check),
-            ),
-            owner,
-        )
-        with self._uow_factory() as uow:
-            draft = self._owned(uow, draft_id, owner)
+            # The draft id is the idempotency key, so confirming twice cannot create a second payment
+            expense = self._disbursement.submit_within(
+                uow,
+                SubmitExpenseCommand(
+                    **values,
+                    priority=priority,
+                    idempotency_key=f"draft:{draft.id}",
+                    prepared_by=draft.model,
+                    invoice_sha256=draft.invoice_sha256,
+                    review_flags=flags_for_approvers(final_check),
+                ),
+                owner,
+            )
             if draft.status is DraftStatus.OPEN:
                 changed = [name for name, value in values.items() if draft.values.get(name) != value]
                 draft.status = DraftStatus.CONFIRMED
@@ -311,8 +310,8 @@ class AgentIntakeService:
                         "changed_fields": sorted(changed),
                     },
                 )
-                uow.commit()
-        return expense
+            uow.commit()
+            return expense
 
     def source_invoice(self, expense_id: str, actor: Actor) -> Tuple[ExpenseDraft, Dict[str, int], List[int]]:
         """The invoice behind a request, the line that shows each submitted value, and the lines that contradict one."""

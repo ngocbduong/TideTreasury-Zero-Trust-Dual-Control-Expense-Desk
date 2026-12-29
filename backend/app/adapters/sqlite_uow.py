@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 import sqlite3
 import uuid
-from datetime import datetime, timezone
 from dataclasses import asdict
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -25,6 +25,7 @@ from app.domain.models import (
 from app.domain.signing import SigningKey
 from app.ports.repositories import ConcurrencyConflictError
 
+LOCK_WAIT_SECONDS = 10.0
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS expenses (
@@ -280,9 +281,6 @@ class _SQLiteAuditLedgerRepo:
         verified: bool = True,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> AuditEntry:
-        if not self._conn.in_transaction:
-            # Take the write lock before reading the tail so two writers cannot chain to the same entry
-            self._conn.execute("BEGIN IMMEDIATE")
         cur = self._conn.execute("SELECT seq_id, entry_hash FROM audit_ledger ORDER BY seq_id DESC LIMIT 1")
         last = cur.fetchone()
         next_seq = (last["seq_id"] + 1) if last else 1
@@ -470,15 +468,25 @@ class _SQLiteSigningKeyRepo:
 
 
 class SQLiteUnitOfWork:
-    """Atomic Unit of Work guaranteeing Expense state + Audit Ledger commit together."""
+    """One transaction: everything inside is saved together, or nothing is.
+
+    It takes the write lock at the start, not at the first write. Decisions here are made from what was
+    read (is this invoice a duplicate, who has signed, what is the last ledger entry), and that must
+    still be true when the result is saved. Keep slow work such as OCR outside.
+    """
 
     def __init__(self, db_path: str | Path) -> None:
         self._db_path = str(db_path)
         self._conn: Optional[sqlite3.Connection] = None
 
     def __enter__(self) -> "SQLiteUnitOfWork":
-        self._conn = sqlite3.connect(self._db_path, isolation_level="IMMEDIATE")
+        self._conn = sqlite3.connect(self._db_path, timeout=LOCK_WAIT_SECONDS, isolation_level=None)
         self._conn.row_factory = sqlite3.Row
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError:
+            self._conn.close()
+            raise
         repo = _SQLiteExpenseRepo(self._conn)
         self.expenses_read = repo
         self.expenses_write = repo

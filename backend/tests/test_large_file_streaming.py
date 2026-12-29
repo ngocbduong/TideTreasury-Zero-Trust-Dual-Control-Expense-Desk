@@ -2,9 +2,10 @@
 
 import io
 from pathlib import Path
+
 from fastapi.testclient import TestClient
 
-from app.adapters.http_api import create_app
+from app.main import create_app
 
 
 def _client(tmp_path: Path) -> TestClient:

@@ -1,0 +1,107 @@
+"""Chooses the adapters from the environment and wires them into the services."""
+
+from __future__ import annotations
+
+import os
+import threading
+from pathlib import Path
+from typing import Optional
+
+from app.adapters.demo_identity import LocalIdentityVerifier
+from app.adapters.einvoice_xml import XmlEInvoiceReader
+from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
+from app.adapters.ocr_adapter import LocalOcrAdapter
+from app.adapters.ollama_llm import OllamaLlm
+from app.adapters.rule_based_llm import RuleBasedLlm
+from app.adapters.signatures import EcdsaSignatureVerifier
+from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
+from app.adapters.tidecloak_identity import TideCloakIdentityVerifier
+from app.application.agent_intake import AgentIntakeService
+from app.application.cycle_audit_svc import CycleAuditService
+from app.application.pipeline import ApprovalPipeline
+from app.application.planning_svc import PlanningService
+from app.application.scanner_svc import ErpScannerService
+from app.application.services import AuditService, DisbursementService
+from app.application.signing_keys import SigningKeyService
+from app.application.vouching_svc import VouchingService
+from app.domain.fraud_rules import FraudScreeningEngine
+from app.domain.models import PolicyConfig
+from app.ports.llm import LlmPort
+from app.ports.services import IdentityVerifierPort
+
+
+def llm_from_environment() -> Optional[LlmPort]:
+    """AGENT_MODE: off (default), baseline (no AI, no network), local (Ollama on this computer) or anthropic."""
+    mode = os.environ.get("AGENT_MODE", "off").strip().lower()
+    if mode in {"", "off"}:
+        return None
+    if mode == "baseline":
+        return RuleBasedLlm()
+    if mode == "local":
+        llm = OllamaLlm()
+        threading.Thread(target=llm.warm_up, daemon=True).start()
+        return llm
+    if mode == "anthropic":
+        if os.environ.get("ALLOW_CLOUD_AI", "").strip().lower() != "yes":
+            raise ValueError(
+                "AGENT_MODE=anthropic sends invoice text to a cloud service. Use AGENT_MODE=local, "
+                "or set ALLOW_CLOUD_AI=yes as well if the invoices are made up."
+            )
+        # Imported here so that the app runs without the SDK when the agent is off
+        from app.adapters.anthropic_llm import DEFAULT_MODEL, AnthropicLlm
+
+        return AnthropicLlm(os.environ.get("AGENT_MODEL") or DEFAULT_MODEL)
+    raise ValueError(f"Unknown AGENT_MODE '{mode}'. Use off, baseline, local or anthropic.")
+
+
+def identity_from_environment() -> IdentityVerifierPort:
+    mode = os.environ.get("AUTH_MODE", "demo")
+    if mode == "demo":
+        return LocalIdentityVerifier()
+    if mode == "tidecloak":
+        adapter = os.environ.get("TIDECLOAK_ADAPTER", Path(__file__).parents[2] / "public" / "tidecloak.json")
+        return TideCloakIdentityVerifier(adapter, os.environ.get("APP_ORIGIN", "http://localhost:5174"))
+    raise ValueError(f"Unknown AUTH_MODE {mode!r}. Use demo or tidecloak.")
+
+
+class AppContainer:
+    """The composition root: the only place that joins services with adapters."""
+
+    def __init__(self, db_path: str | Path, llm: Optional[LlmPort] = None) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        init_database(self.db_path)
+
+        self.config = PolicyConfig()
+        self.identity = identity_from_environment()
+        self.verifier = EcdsaSignatureVerifier()
+        documents = LocalOcrAdapter()
+        self.uow_factory = lambda: SQLiteUnitOfWork(self.db_path)
+
+        self.disbursement_svc = DisbursementService(
+            uow_factory=self.uow_factory,
+            verifier=self.verifier,
+            fraud_engine=FraudScreeningEngine(),
+            approval_pipeline=ApprovalPipeline(),
+            config=self.config,
+        )
+        self.signing_key_svc = SigningKeyService(self.uow_factory, self.verifier)
+        self.audit_svc = AuditService(
+            uow_factory=self.uow_factory,
+            exporters={
+                "json": JsonEvidenceExporter(),
+                "csv": CsvEvidenceExporter(),
+            },
+        )
+        self.scanner_svc = ErpScannerService(uow_factory=self.uow_factory)
+        self.planning_svc = PlanningService(uow_factory=self.uow_factory)
+        self.cycle_audit_svc = CycleAuditService(uow_factory=self.uow_factory)
+        self.vouching_svc = VouchingService(self.uow_factory, documents)
+        self.agent_svc = AgentIntakeService(
+            uow_factory=self.uow_factory,
+            disbursement=self.disbursement_svc,
+            documents=documents,
+            e_invoices=XmlEInvoiceReader(),
+            config=self.config,
+            llm=llm,
+        )

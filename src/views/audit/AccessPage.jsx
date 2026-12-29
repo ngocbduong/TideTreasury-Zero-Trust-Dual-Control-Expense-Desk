@@ -1,5 +1,5 @@
 import React from "react";
-import { SAMPLE_SAP_SOD_CSV } from "../../controllers/useAuditScanner.js";
+import { SAMPLE_SAP_SOD_CSV } from "../../models/auditSamples.js";
 import { AuditPage } from "./AuditPage.jsx";
 import { SeverityBadge } from "./SeverityBadge.jsx";
 

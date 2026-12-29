@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import anthropic
 
-from app.ports.llm import LlmError, LlmStep, ToolCall, ToolResults, ToolSpec, Turn
+from app.ports.llm import LlmError, LlmStep, ToolCall, ToolSpec, Turn
 
 DEFAULT_MODEL = "claude-opus-5-6"
 

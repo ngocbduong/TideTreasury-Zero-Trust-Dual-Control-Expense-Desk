@@ -12,7 +12,7 @@ REQUIRED_FILES = [
     "src/App.jsx",
     "src/navigation.js",
     "backend/requirements.txt",
-    "backend/app/adapters/http_api.py",
+    "backend/app/main.py",
 ]
 JSON_FILES = {
     "package.json": {"name", "scripts", "dependencies"},

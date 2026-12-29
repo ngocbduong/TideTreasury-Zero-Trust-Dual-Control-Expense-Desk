@@ -5,11 +5,7 @@ from __future__ import annotations
 from typing import Dict
 
 from app.domain.models import Actor, Role
-
-
-class AuthenticationError(PermissionError):
-    """Raised when a bearer token is missing, invalid, or unknown."""
-
+from app.ports.services import AuthenticationError
 
 # Seeded actors matching TideTreasury's committee & operators
 DEFAULT_ACTORS: Dict[str, Actor] = {

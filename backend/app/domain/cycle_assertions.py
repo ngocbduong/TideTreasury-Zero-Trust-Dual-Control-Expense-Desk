@@ -17,7 +17,6 @@ from typing import Dict, List, Optional, Protocol, Sequence
 
 from .csv_input import AuditInputError, parse_amount, read_csv_rows
 
-
 AUDIT_CYCLES: List[str] = [
     "Revenue & AR",
     "Purchases & AP",

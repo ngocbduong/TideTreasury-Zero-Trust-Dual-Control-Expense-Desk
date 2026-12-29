@@ -23,3 +23,6 @@ scripts/validate_harness.py
 *.tamper.json
 tide-invites.html
 .models/
+
+# Per-invoice rows of an evaluation run; the .md summary is kept
+backend/evals/results/*.json

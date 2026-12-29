@@ -19,11 +19,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from app.adapters.auth_tidecloak import DEFAULT_ACTORS
-from app.adapters.http_api import AppContainer
+from app.adapters.demo_identity import DEFAULT_ACTORS
 from app.adapters.ollama_llm import OllamaLlm
 from app.adapters.rule_based_llm import RuleBasedLlm
 from app.application.agent_intake import PROMPT_VERSION, AgentRunError
+from app.container import AppContainer
 from app.ports.llm import LlmPort
 from evals.dataset import FIELDS, Case, build_cases
 from evals.scans import scan

@@ -44,7 +44,7 @@ async function sampleEInvoice() {
 
 const MODE_NOTES = {
   rules: "These are fixed rules without AI, on this computer.",
-  local: "It runs on this computer, so the invoice is not sent anywhere. A page takes about 20 seconds, the first one about a minute more.",
+  local: "It runs on this computer, so the invoice is not sent anywhere. A page takes about 20 seconds, the first one up to two minutes more.",
   cloud: "Use made-up invoices only: the text is sent to the AI provider.",
 };
 

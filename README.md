@@ -54,7 +54,7 @@ flowchart LR
 | [NuExtract3](https://huggingface.co/numind/NuExtract3) (4-bit, text part) | Picks payee, account, amount, currency and invoice number | 2.8 GB | Apache 2.0 |
 | [RapidOCR](https://github.com/RapidAI/RapidOCR) | Reads the page a second time, for the checks | in the Python package | Apache 2.0 |
 
-**Computer:** measured on a PC with a 4 GB graphics card (GTX 1650) and 16 GB of memory: about 16 seconds per invoice, plus about a minute to load the models after a start. It needs about 5 GB of disk space. A computer without a graphics card was not tested and will be slower. `AGENT_MODE=baseline` needs no graphics card: RapidOCR reads a page in about a second on the processor, but rules alone fill in fewer fields.
+**Computer:** measured on a PC with a 4 GB graphics card (GTX 1650) and 16 GB of memory: about 16 seconds per invoice, plus one to two minutes to load the models after a start (from a hard disk). It needs about 5 GB of disk space. A computer without a graphics card was not tested and will be slower. `AGENT_MODE=baseline` needs no graphics card: RapidOCR reads a page in about a second on the processor, but rules alone fill in fewer fields.
 
 **Documents:** scans, photos and PDF files without e-invoice data, up to 5 MB and 3 pages, in English, German or French.
 

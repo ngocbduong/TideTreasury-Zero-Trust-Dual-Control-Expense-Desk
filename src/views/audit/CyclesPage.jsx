@@ -194,7 +194,10 @@ export function CyclesPage({ audit }) {
                       backgroundColor: selectedCycle === m.audit_cycle ? "rgba(59, 130, 246, 0.12)" : "transparent",
                     }}
                   >
-                    <td style={{ padding: "6px", fontWeight: 600 }}>{m.audit_cycle}</td>
+                    <td style={{ padding: "6px", fontWeight: 600 }}>
+                      {/* Keyboard access: the click bubbles to the row's handler */}
+                      <button type="button" className="link-button" aria-pressed={selectedCycle === m.audit_cycle}>{m.audit_cycle}</button>
+                    </td>
                     <td style={{ padding: "6px", fontSize: "0.78rem", opacity: 0.8 }}>{m.fs_scope}</td>
                     <td style={{ padding: "6px" }}><SeverityBadge level={m.status} /></td>
                     <td style={{ padding: "6px" }}>{m.entries_tested}</td>

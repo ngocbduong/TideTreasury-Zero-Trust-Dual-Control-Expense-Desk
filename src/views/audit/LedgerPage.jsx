@@ -153,6 +153,7 @@ export function LedgerPage({ audit }) {
               <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
                 <input
                   type="text"
+                  aria-label="Search findings by document or keyword"
                   placeholder="Search doc / keyword..."
                   value={searchQuery}
                   onChange={(e) => {

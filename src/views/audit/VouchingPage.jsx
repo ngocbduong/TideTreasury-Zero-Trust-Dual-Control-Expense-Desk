@@ -147,7 +147,10 @@ export function VouchingPage({ audit }) {
                         backgroundColor: vouchingReport?.expected_doc_number === r.expected_doc_number ? "rgba(59, 130, 246, 0.12)" : "transparent",
                       }}
                     >
-                      <td style={{ padding: "6px", fontWeight: 600 }}>{r.expected_doc_number}</td>
+                      <td style={{ padding: "6px", fontWeight: 600 }}>
+                        {/* Keyboard access: the click bubbles to the row's handler */}
+                        <button type="button" className="link-button" aria-pressed={vouchingReport?.expected_doc_number === r.expected_doc_number}>{r.expected_doc_number}</button>
+                      </td>
                       <td style={{ padding: "6px" }}>{r.filename}</td>
                       <td style={{ padding: "6px" }}>
                         {r.extracted.total_amount !== null ? `€${r.extracted.total_amount.toLocaleString()}` : "—"}

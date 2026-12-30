@@ -1,6 +1,7 @@
 import React from "react";
 import { AuditPage } from "./AuditPage.jsx";
 import { SeverityBadge } from "./SeverityBadge.jsx";
+import { SnipPreview } from "./SnipPreview.jsx";
 
 export function VouchingPage({ audit }) {
   const {
@@ -174,59 +175,7 @@ export function VouchingPage({ audit }) {
                     <SeverityBadge level="WARNING" label="Low OCR Confidence (<85%)" />
                   )}
                 </div>
-                {vouchingReport.ocr_engine !== "local-rapidocr-onnx" && (
-                  <p className="section-note">Box positions are approximate: this reader returns text without coordinates.</p>
-                )}
-                <div
-                  style={{
-                    position: "relative",
-                    width: "100%",
-                    minHeight: "230px",
-                    borderRadius: "6px",
-                    border: "1px dashed var(--border-color)",
-                    backgroundColor: "rgba(15, 23, 42, 0.35)",
-                    overflow: "hidden",
-                  }}
-                >
-                  {vouchPreviewUrl ? (
-                    <img src={vouchPreviewUrl} alt="Uploaded Invoice" style={{ width: "100%", display: "block" }} />
-                  ) : (
-                    <pre style={{ margin: 0, padding: "14px", fontSize: "0.78rem", opacity: 0.45, whiteSpace: "pre-wrap" }}>
-                      {vouchingReport.extracted.raw_text_preview || "No document preview available."}
-                    </pre>
-                  )}
-                  {(vouchingReport.snips || []).map((s, idx) => {
-                    const isErr = s.status === "MISMATCH";
-                    const [x, y, w, h] = s.bbox;
-                    return (
-                      <div
-                        key={`${s.field_name}-${idx}`}
-                        title={`${s.field_name}: ${s.value} (${Math.round(s.confidence * 100)}% OCR conf)`}
-                        style={{
-                          position: "absolute",
-                          left: `${x * 100}%`,
-                          top: `${y * 100}%`,
-                          width: `${Math.max(w * 100, 22)}%`,
-                          minHeight: `${Math.max(h * 100, 9)}%`,
-                          border: `2px solid ${isErr ? "#ef4444" : "#10b981"}`,
-                          backgroundColor: isErr ? "rgba(239, 68, 68, 0.22)" : "rgba(16, 185, 129, 0.20)",
-                          borderRadius: "4px",
-                          padding: "1px 5px",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
-                          color: isErr ? "#fecaca" : "#d1fae5",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          pointerEvents: "none",
-                        }}
-                      >
-                        <span>{s.field_name}: {s.value}</span>
-                        <span style={{ opacity: 0.85 }}>{Math.round(s.confidence * 100)}%</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SnipPreview report={vouchingReport} imageUrl={vouchPreviewUrl} />
               </div>
 
               {/* Right: Vouching Verdict & Mismatches */}

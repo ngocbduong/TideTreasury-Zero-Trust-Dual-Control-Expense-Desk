@@ -97,6 +97,8 @@ def test_vouching_parses_european_number_format_accurately(tmp_path: Path):
     assert data["extracted"]["invoice_date"] == "2026-11-15"
     assert len(data["snips"]) >= 3
     assert all(s["status"] == "MATCHED" and len(s["bbox"]) == 4 for s in data["snips"])
+    # The page marks the line each value was read from
+    assert {s["source_text"] for s in data["snips"]} <= {line.strip() for line in eu_invoice.splitlines()}
 
 
 def test_vouching_spatial_layout_parser_extracts_multi_column_total():

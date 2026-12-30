@@ -28,6 +28,7 @@ class SnipHighlight:
     status: str                 # MATCHED, MISMATCH, INFO
     bbox: List[float]           # Normalized [x, y, w, h]
     confidence: float
+    source_text: str = ""       # The line the value was read from
 
 
 @dataclass(frozen=True)
@@ -387,6 +388,7 @@ class DocumentVouchingEngine:
                         status=status,
                         bbox=box.bbox,
                         confidence=round(box.confidence, 3),
+                        source_text=box.text,
                     )
                 )
 

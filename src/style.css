@@ -1538,3 +1538,96 @@ code, pre {
 .signin-screen .card { max-width: 26rem; width: 100%; }
 .signin-screen h1 { font-size: 1.3rem; }
 .signin-screen p { margin: 0.75rem 0; overflow-wrap: anywhere; }
+
+/* Invoice vouching: numbered fields on the document, values in the list below */
+.snip-canvas {
+  min-height: 150px;
+  overflow: hidden;
+  border: 1px dashed var(--border-color);
+  border-radius: 6px;
+  background: var(--bg-page);
+}
+
+.snip-image {
+  position: relative;
+}
+
+.snip-image img {
+  display: block;
+  width: 100%;
+}
+
+.snip-box {
+  position: absolute;
+  border: 2px solid var(--snip-color);
+  border-radius: 3px;
+}
+
+.snip-box .snip-number {
+  position: absolute;
+  left: -1.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.snip-text {
+  padding: 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.snip-line {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 1.75rem;
+  padding: 0.1rem 0.5rem;
+  border-left: 3px solid transparent;
+  overflow-wrap: anywhere;
+}
+
+.snip-line.snip-ok,
+.snip-line.snip-error {
+  border-left-color: var(--snip-color);
+  background: var(--snip-bg);
+}
+
+.snip-ok {
+  --snip-color: var(--emerald-accent);
+  --snip-bg: var(--emerald-bg);
+}
+
+.snip-error {
+  --snip-color: var(--rose-text);
+  --snip-bg: var(--rose-bg);
+}
+
+.snip-number {
+  flex: none;
+  min-width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 999px;
+  background: var(--snip-color);
+  color: var(--bg-page);
+  font: 700 0.72rem/1.25rem var(--font-mono);
+  text-align: center;
+}
+
+.snip-list {
+  margin: 0.75rem 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.82rem;
+}
+
+.snip-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  padding: 0.25rem 0;
+}
+
+.snip-status {
+  color: var(--text-secondary);
+}

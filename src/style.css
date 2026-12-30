@@ -1587,7 +1587,8 @@ code, pre {
 }
 
 .snip-line.snip-ok,
-.snip-line.snip-error {
+.snip-line.snip-error,
+.snip-line.snip-unchecked {
   border-left-color: var(--snip-color);
   background: var(--snip-bg);
 }
@@ -1600,6 +1601,16 @@ code, pre {
 .snip-error {
   --snip-color: var(--rose-text);
   --snip-bg: var(--rose-bg);
+}
+
+.snip-unchecked {
+  --snip-color: var(--amber-accent);
+  --snip-bg: var(--amber-bg);
+}
+
+.unchecked-note {
+  color: var(--amber-accent);
+  font-size: 0.85rem;
 }
 
 .snip-number {

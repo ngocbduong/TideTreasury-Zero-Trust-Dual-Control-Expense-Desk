@@ -25,7 +25,7 @@ class OcrTextBox:
 class SnipHighlight:
     field_name: str             # AMOUNT, IBAN, DATE, INVOICE_NO
     value: str
-    status: str                 # MATCHED, MISMATCH, INFO
+    status: str                 # MATCHED, MISMATCH, NOT_CHECKED
     bbox: List[float]           # Normalized [x, y, w, h]
     confidence: float
     source_text: str = ""       # The line the value was read from
@@ -61,6 +61,7 @@ class VouchingReport:
     extracted: ExtractedInvoiceFields
     mismatches: List[VouchingMismatch]
     snips: List[SnipHighlight] = field(default_factory=list)
+    unchecked_fields: List[str] = field(default_factory=list)  # Not compared: a value was missing on one side
     low_confidence_warning: bool = False
     file_sha256: str = ""
     details: Dict[str, object] = field(default_factory=dict)
@@ -269,6 +270,7 @@ class DocumentVouchingEngine:
         extracted, field_boxes = self._parser.parse_with_boxes(raw_text, box_list)
         mismatches: List[VouchingMismatch] = []
         failed_fields: set[str] = set()
+        checked_fields = {"AMOUNT"}
 
         # 1. Amount Accuracy Check
         if extracted.total_amount is None:
@@ -305,6 +307,8 @@ class DocumentVouchingEngine:
         # 2. IBAN / Payment Diversion Check
         if expected_iban and expected_iban.strip():
             exp_iban = expected_iban.strip().replace(" ", "").upper()
+            if extracted.iban:
+                checked_fields.add("IBAN")
             if extracted.iban and extracted.iban != exp_iban:
                 failed_fields.add("IBAN")
                 mismatches.append(
@@ -327,6 +331,7 @@ class DocumentVouchingEngine:
             try:
                 d_exp = date.fromisoformat(expected_date.strip()[:10])
                 d_ext = date.fromisoformat(extracted.invoice_date.strip()[:10])
+                checked_fields.add("DATE")
                 day_diff = abs((d_ext - d_exp).days)
                 cross_year = d_exp.year != d_ext.year
                 if cross_year or day_diff > 15:
@@ -350,6 +355,7 @@ class DocumentVouchingEngine:
 
         # 4. Invoice Reference Check
         if expected_doc_number and extracted.invoice_number:
+            checked_fields.add("INVOICE_NO")
             exp_ref = expected_doc_number.strip().upper()
             if exp_ref not in extracted.invoice_number and extracted.invoice_number not in exp_ref:
                 failed_fields.add("INVOICE_NO")
@@ -380,7 +386,10 @@ class DocumentVouchingEngine:
             if box and val:
                 if box.confidence < 0.85:
                     low_conf = True
-                status = "MISMATCH" if fname in failed_fields else "MATCHED"
+                if fname in failed_fields:
+                    status = "MISMATCH"
+                else:
+                    status = "MATCHED" if fname in checked_fields else "NOT_CHECKED"
                 snips.append(
                     SnipHighlight(
                         field_name=fname,
@@ -407,5 +416,6 @@ class DocumentVouchingEngine:
             extracted=extracted,
             mismatches=mismatches,
             snips=snips,
+            unchecked_fields=[f for f in ("INVOICE_NO", "DATE", "AMOUNT", "IBAN") if f not in checked_fields],
             low_confidence_warning=low_conf,
         )

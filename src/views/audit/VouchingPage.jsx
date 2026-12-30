@@ -3,6 +3,14 @@ import { AuditPage } from "./AuditPage.jsx";
 import { SeverityBadge } from "./SeverityBadge.jsx";
 import { SnipPreview } from "./SnipPreview.jsx";
 
+const FIELD_LABELS = { INVOICE_NO: "Invoice number", DATE: "Date", AMOUNT: "Amount", IBAN: "IBAN" };
+const EXTRACTED_KEYS = { INVOICE_NO: "invoice_number", DATE: "invoice_date", AMOUNT: "total_amount", IBAN: "iban" };
+
+/** Why a field was not compared: one side had no value. */
+function uncheckedReason(report, field) {
+  return report.extracted[EXTRACTED_KEYS[field]] ? "no usable value in the books" : "not found on the invoice";
+}
+
 export function VouchingPage({ audit }) {
   const {
     loading,
@@ -157,7 +165,12 @@ export function VouchingPage({ audit }) {
                         {r.extracted.total_amount !== null ? `€${r.extracted.total_amount.toLocaleString()}` : "—"}
                       </td>
                       <td style={{ padding: "6px" }}>{r.snips?.length || 0} boxes</td>
-                      <td style={{ padding: "6px" }}><SeverityBadge level={r.verdict} /></td>
+                      <td style={{ padding: "6px" }}>
+                        <SeverityBadge level={r.verdict} />
+                        {r.unchecked_fields.length > 0 && (
+                          <span className="unchecked-note"> Not checked: {r.unchecked_fields.map((f) => FIELD_LABELS[f]).join(", ")}</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -192,9 +205,16 @@ export function VouchingPage({ audit }) {
                   Date <strong>{vouchingReport.extracted.invoice_date || "N/A"}</strong> ·
                   IBAN <strong>{vouchingReport.extracted.iban || "N/A"}</strong>
                 </div>
+                {vouchingReport.unchecked_fields.map((f) => (
+                  <div key={f} className="unchecked-note">
+                    <strong>{FIELD_LABELS[f]} not checked:</strong> {uncheckedReason(vouchingReport, f)}.
+                  </div>
+                ))}
                 {vouchingReport.mismatches.length === 0 ? (
                   <div style={{ color: "var(--emerald-accent)", fontSize: "0.9rem", fontWeight: 600 }}>
-                    All extracted invoice fields match the booked General Ledger record.
+                    {vouchingReport.unchecked_fields.length === 0
+                      ? "All extracted invoice fields match the booked General Ledger record."
+                      : "The compared fields match the booked General Ledger record."}
                   </div>
                 ) : (
                   vouchingReport.mismatches.map((m, idx) => (

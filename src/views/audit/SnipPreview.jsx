@@ -1,6 +1,8 @@
 import React from "react";
 
-const snipClass = (snip) => (snip.status === "MISMATCH" ? "snip-error" : "snip-ok");
+const SNIP_CLASSES = { MISMATCH: "snip-error", NOT_CHECKED: "snip-unchecked" };
+const SNIP_LABELS = { MISMATCH: "Mismatch, ", NOT_CHECKED: "Not checked, " };
+const snipClass = (snip) => SNIP_CLASSES[snip.status] || "snip-ok";
 
 /** The invoice with every checked field marked by a number, and the values listed below it. */
 export function SnipPreview({ report, imageUrl }) {
@@ -33,7 +35,8 @@ export function SnipPreview({ report, imageUrl }) {
           <div className="snip-text">
             {lines.map((line, lineIndex) => {
               const found = snips.map((snip, i) => ({ snip, number: i + 1 })).filter(({ snip }) => snip.source_text && snip.source_text === line.trim());
-              const tone = found.some(({ snip }) => snip.status === "MISMATCH") ? "snip-error" : "snip-ok";
+              const tones = found.map(({ snip }) => snipClass(snip));
+              const tone = ["snip-error", "snip-unchecked", "snip-ok"].find((name) => tones.includes(name));
               return (
                 <div key={lineIndex} className={found.length ? `snip-line ${tone}` : "snip-line"}>
                   <span>{line}</span>
@@ -52,7 +55,7 @@ export function SnipPreview({ report, imageUrl }) {
               <span>{snip.field_name}</span>
               <code>{snip.value}</code>
               <span className="snip-status">
-                {snip.status === "MISMATCH" && "Mismatch, "}read with {Math.round(snip.confidence * 100)}% confidence
+                {SNIP_LABELS[snip.status]}read with {Math.round(snip.confidence * 100)}% confidence
               </span>
             </li>
           ))}

@@ -165,3 +165,31 @@ def test_batch_vouching_auto_matches_mus_samples_and_flags_missing(tmp_path: Pat
 
     ledger = client.get("/api/audit/ledger", headers={"Authorization": "Bearer token-auditor"}).json()
     assert any(e["action"] == "BATCH_DOCUMENT_VOUCHING" for e in ledger)
+
+
+def _vouch_iban(invoice_iban_line: str, expected_iban):
+    from app.domain.vouching import DocumentVouchingEngine
+
+    return DocumentVouchingEngine().vouch(
+        raw_text=f"Invoice No: BKPF-0004\nDate: 2026-11-17\n{invoice_iban_line}Grand Total: EUR 8,123.45\n",
+        filename="inv.txt",
+        ocr_engine="direct-text",
+        expected_doc_number="BKPF-0004",
+        expected_amount=8123.45,
+        expected_date="2026-11-17",
+        expected_iban=expected_iban,
+    )
+
+
+def test_iban_is_reported_as_not_checked_when_one_side_is_missing():
+    iban = "NL91ABNA0417164300"
+
+    no_booked_iban = _vouch_iban(f"IBAN: {iban}\n", None)
+    assert no_booked_iban.unchecked_fields == ["IBAN"]
+    assert {s.field_name: s.status for s in no_booked_iban.snips}["IBAN"] == "NOT_CHECKED"
+
+    assert _vouch_iban("", iban).unchecked_fields == ["IBAN"]
+
+    compared = _vouch_iban(f"IBAN: {iban}\n", iban)
+    assert compared.unchecked_fields == []
+    assert {s.field_name: s.status for s in compared.snips}["IBAN"] == "MATCHED"

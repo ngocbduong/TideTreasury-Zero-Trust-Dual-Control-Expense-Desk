@@ -6,11 +6,10 @@ import json
 import sqlite3
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from app.main import create_app
-from signing import auth, enrol, public_key, revoke, sign
+from signing import BrowserKey, auth, enrol, public_key, revoke, sign
 
 IBAN = "DE89370400440532013000"
 
@@ -136,7 +135,7 @@ def test_a_request_written_straight_into_the_database_is_not_released(tc, db):
 def test_a_key_swapped_in_the_database_is_not_trusted(tc, db):
     exp = _submit(tc).json()["id"]
     enrol(tc, "cfo")
-    attacker = ec.generate_private_key(ec.SECP256R1())
+    attacker = BrowserKey()
     _edit(db, "UPDATE signing_keys SET public_key = ?", public_key(attacker))
     assert _code(sign(tc, exp, "cfo", key=attacker)) == (403, "RECORD_CHANGED")
 

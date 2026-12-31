@@ -336,10 +336,14 @@ class DisbursementService:
                 or not self._verifier.verify(key.public_key, signed_message(expense, earlier), earlier.signature_hex)
             ):
                 refuse("RECORD_CHANGED", f"The signature of {earlier.signer_name} does not verify. Reject {expense.id}.")
+            if key.is_outdated:
+                refuse("KEY_OUTDATED", f"{earlier.signer_name} signed with a P-256 key and must replace it and sign again.")
 
         own = uow.signing_keys.active_for(actor.id)
         if own is None or approval is None:
             refuse("SIGNATURE_REQUIRED", f"{actor.name} must sign with a registered key.")
+        if own.is_outdated:
+            refuse("KEY_OUTDATED", f"{actor.name} must replace their P-256 key first.")
         if not key_is_logged(own, entries):
             refuse("RECORD_CHANGED", f"The signing key of {actor.name} is not the one in the audit log. Revoke it.")
         message = approval_message(

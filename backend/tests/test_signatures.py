@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import sqlite3
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from fastapi.testclient import TestClient
 
 from app.domain.ledger import GENESIS_HASH, compute_entry_hash, compute_expense_digest
-from app.domain.models import Expense, Priority
-from app.domain.signing import approval_message
+from app.domain.models import Expense, Priority, Role, SignatureRecord
+from app.domain.signing import SigningKey, approval_message, enrolment_message, key_id_for, replacement_message
 from app.main import create_app
-from signing import KEYS, auth, enrol, newest_entry, public_key, raw_signature, revoke, sign
+from signing import KEYS, BrowserKey, auth, ecdsa_signature, enrol, newest_entry, public_key, revoke, sign
 
 
 @pytest.fixture()
@@ -43,7 +46,7 @@ def _edit(db, sql, *args):
 
 def test_a_stolen_login_without_the_key_cannot_sign_or_replace_the_key(tc):
     exp = _submit(tc)
-    attacker = ec.generate_private_key(ec.SECP256R1())
+    attacker = BrowserKey()
     assert _code(sign(tc, exp, "cfo", key=attacker)) == (403, "SIGNATURE_INVALID")
     assert _code(tc.post(f"/api/expenses/{exp}/sign", headers=auth("cfo"))) == (403, "SIGNATURE_REQUIRED")
     assert _code(enrol(tc, "cfo", key=attacker)) == (403, "KEY_ALREADY_REGISTERED")
@@ -64,7 +67,7 @@ def test_a_signature_is_bound_to_one_payment_one_person_and_one_role(tc):
         approval_message(second, digests[second], "approver-cfo", "CFO", **earlier),
         approval_message(second, digests[second], "approver-cfo", "CFO"),  # as signed by an older version
     ):
-        body = {"signature": raw_signature(KEYS["cfo"], message), **seen}
+        body = {"signature": KEYS["cfo"].sign(message), **seen}
         assert _code(tc.post(f"/api/expenses/{second}/sign", headers=auth("cfo"), json=body)) == (403, "SIGNATURE_INVALID")
 
 
@@ -85,7 +88,7 @@ def test_payment_changed_in_the_database_after_signing_is_not_released(tc, db):
     assert _code(sign(tc, exp, "cco")) == (403, "RECORD_CHANGED")
 
 
-@pytest.mark.parametrize("change", [{"signer_role": "CFO"}, {"signature_hex": "00" * 64}, {"key_id": "P256-none"}])
+@pytest.mark.parametrize("change", [{"signer_role": "CFO"}, {"signature_hex": "00" * 3405}, {"key_id": "P256-none"}])
 def test_stored_signature_that_was_edited_stops_the_release(tc, db, change):
     exp = _submit(tc)
     assert sign(tc, exp, "cco").status_code == 200
@@ -104,18 +107,20 @@ def test_only_another_committee_member_revokes_a_key_and_it_never_returns(tc):
         assert _code(tc.post(f"/api/signing-keys/{key_id}/revoke", headers=auth(who))) == (403, "KEY_REVOCATION_DENIED")
     assert revoke(tc, key_id, "cco").status_code == 200
     assert _code(enrol(tc, "cfo")) == (403, "KEY_REUSED")
-    assert enrol(tc, "cfo", key=ec.generate_private_key(ec.SECP256R1())).status_code == 201
+    assert enrol(tc, "cfo", key=BrowserKey()).status_code == 201
     # What the revoked key signed no longer counts while the payment is open
     assert sign(tc, exp, "cco").json()["status"] == "PENDING_REVIEW"
 
 
 def test_enrolment_needs_a_committee_member_a_valid_key_and_proof(tc):
     assert _code(enrol(tc, "alice")) == (403, "NOT_COMMITTEE_MEMBER")
-    body = {"public_key": public_key(KEYS["cfo"]), "proof": "00" * 64}
+    body = {"public_key": public_key(KEYS["cfo"]), "proof": "00" * 3405}
     assert _code(tc.post("/api/signing-keys", headers=auth("cfo"), json=body)) == (403, "SIGNATURE_INVALID")
-    other_curve = public_key(ec.generate_private_key(ec.SECP384R1()))
-    for bad in (other_curve, "A" * 100, "!" * 100):
-        resp = tc.post("/api/signing-keys", headers=auth("cfo"), json={"public_key": bad, "proof": "00" * 64})
+    classical, post_quantum = public_key(KEYS["cfo"]).split(".")
+    p256 = public_key(ec.generate_private_key(ec.SECP256R1()))
+    halves = (classical, post_quantum, f"{post_quantum}.{classical}", f"{classical}.{classical}", f"{p256}.{post_quantum}")
+    for bad in (*halves, p256, f"{classical}.{post_quantum}.{post_quantum}", "A" * 100, "!" * 100):
+        resp = tc.post("/api/signing-keys", headers=auth("cfo"), json={"public_key": bad, "proof": "00" * 3405})
         assert resp.status_code == 422
     assert tc.get("/api/signing-keys", headers=auth("cfo")).json() == []
     enrol(tc, "cfo")
@@ -200,3 +205,94 @@ def test_a_browser_can_read_the_log_from_where_it_stopped(tc):
     since = [json.loads(p["payload"])["seq_id"] for p in tc.get("/api/audit/payloads?since=3", headers=auth("cfo")).json()]
     assert since == [3, 4]
     assert tc.get("/api/audit/payloads?since=5", headers=auth("cfo")).json() == []
+
+
+# Post-quantum signatures, and the way there from P-256
+
+
+def test_a_signature_made_by_a_real_browser_is_valid(tc):
+    made = json.loads((Path(__file__).parent / "chrome_signature.json").read_text(encoding="utf-8"))
+    verify = tc.app.state.container.verifier.verify
+    assert key_id_for(made["public_key"]) == made["key_id"]
+    assert verify(made["public_key"], made["message"].encode(), made["signature"])
+    assert not verify(made["public_key"], made["message"].encode() + b"0", made["signature"])
+
+
+def test_both_halves_of_a_signature_must_be_valid(tc):
+    exp = _submit(tc)
+    enrol(tc, "cfo")
+    for half in ("classical", "post_quantum"):
+        forger = BrowserKey()  # has broken one of the two algorithms, so holds one real key
+        setattr(forger, half, getattr(KEYS["cfo"], half))
+        assert _code(sign(tc, exp, "cfo", key=forger)) == (403, "SIGNATURE_INVALID")
+    assert sign(tc, exp, "cfo").status_code == 200
+
+
+def test_a_revoked_key_does_not_return_in_another_spelling(tc):
+    key_id = enrol(tc, "cfo").json()["id"]
+    assert revoke(tc, key_id, "cco").status_code == 200
+    point = KEYS["cfo"].classical.public_key().public_bytes(Encoding.X962, PublicFormat.CompressedPoint)
+    header = bytes.fromhex("3046301006072a8648ce3d020106052b81040022033200")
+    text = f"{base64.b64encode(header + point).decode()}.{public_key(KEYS['cfo']).split('.')[1]}"
+    proof = KEYS["cfo"].sign(enrolment_message("approver-cfo", text))
+    assert tc.post("/api/signing-keys", headers=auth("cfo"), json={"public_key": text, "proof": proof}).status_code == 422
+
+
+@pytest.fixture()
+def old_key(tc, db):
+    """The CFO's P-256 key and their signature on one open request, as an older version stored them."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    public = public_key(key)
+    key_id = key_id_for(public)
+    exp = _submit(tc)
+    with tc.app.state.container.uow_factory() as uow:
+        uow.signing_keys.add(SigningKey(key_id, "approver-cfo", "Marcus Vance", public))
+        uow.audit_ledger.append(
+            actor_id="approver-cfo", actor_name="Marcus Vance", action="SIGNING_KEY_REGISTERED", expense_id=None,
+            details="old", metadata={"key_id": key_id, "public_key": public},
+        )
+        expense = uow.expenses_read.get_by_id(exp)
+        [seen] = [e for e in uow.audit_ledger.list_all() if e.seq_id == 1]
+        message = approval_message(exp, expense.digest_hash, "approver-cfo", "CFO", 1, seen.entry_hash)
+        expense.signatures.append(SignatureRecord(
+            signer_id="approver-cfo", signer_name="Marcus Vance", signer_role=Role.CFO, key_id=key_id,
+            signature_hex=ecdsa_signature(key, message), signed_at="2026-12-31T00:00:00+00:00",
+            algorithm="ECDSA-P256-SHA256", log_seq=1, log_hash=seen.entry_hash,
+        ))
+        expense.version += 1
+        uow.expenses_write.save(expense)
+        uow.commit()
+    return SimpleNamespace(key=key, id=key_id, expense=exp)
+
+
+def _replace(tc, old, new, signer=None):
+    signature = ecdsa_signature(signer or old.key, replacement_message(old.id, key_id_for(public_key(new))))
+    return enrol(tc, "cfo", key=new, replacement=signature)
+
+
+def test_old_signatures_stay_checkable_but_release_nothing(tc, old_key):
+    assert tc.get("/api/audit/verify", headers=auth("auditor")).json()["valid"]
+    assert _code(sign(tc, old_key.expense, "cco")) == (403, "KEY_OUTDATED")
+    other = _submit(tc, ref="S-9")
+    assert _code(sign(tc, other, "cfo")) == (403, "KEY_OUTDATED")
+    assert _code(revoke(tc, enrol(tc, "cco").json()["id"], "cfo")) == (403, "KEY_OUTDATED")
+
+
+def test_the_holder_of_an_old_key_replaces_it_alone(tc, old_key):
+    new = KEYS["cfo"]
+    # A login alone, or a signature by another key or for another new key, is not enough
+    assert _code(enrol(tc, "cfo", key=new)) == (403, "KEY_ALREADY_REGISTERED")
+    assert _code(_replace(tc, old_key, new, signer=ec.generate_private_key(ec.SECP256R1()))) == (403, "KEY_ALREADY_REGISTERED")
+    for_other = ecdsa_signature(old_key.key, replacement_message(old_key.id, key_id_for(public_key(BrowserKey()))))
+    assert _code(enrol(tc, "cfo", key=new, replacement=for_other)) == (403, "KEY_ALREADY_REGISTERED")
+
+    assert _replace(tc, old_key, new).status_code == 201
+    [old] = [k for k in tc.get("/api/signing-keys", headers=auth("cfo")).json() if k["id"] == old_key.id]
+    assert old["revoked_by"] == "Marcus Vance"
+    # The old signature is gone from the open request, and the CFO signs it again
+    assert sign(tc, old_key.expense, "cfo").status_code == 200
+    assert sign(tc, old_key.expense, "cco").json()["status"] == "DISBURSED"
+    assert tc.get("/api/audit/verify", headers=auth("auditor")).json()["valid"]
+    # Only old keys pass their place on
+    current = SimpleNamespace(key=old_key.key, id=key_id_for(public_key(new)))
+    assert _code(_replace(tc, current, BrowserKey())) == (403, "KEY_ALREADY_REGISTERED")

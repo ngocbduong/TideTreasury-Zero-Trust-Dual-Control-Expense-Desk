@@ -1,14 +1,19 @@
-// Real signatures with the Web Crypto API. Each approver's private key is created in this browser, cannot
-// be exported, and never leaves it. The server stores public keys and checks what is sent.
+// Real signatures with the Web Crypto API. Each approver's private keys are created in this browser, cannot
+// be exported, and never leave it. The server stores public keys and checks what is sent.
+//
+// Every signature is made twice: with ECDSA P-384, and with ML-DSA-65, which is meant to withstand quantum
+// computers. Both must be valid, so breaking one algorithm is not enough to forge a signature.
 
 import { checkLog } from "./auditLog.js";
 import { useStore } from "./browserStore.js";
 import { sha256 } from "./sha256.js";
 import { treasuryApi } from "./treasuryApi.js";
 
-const CURVE = { name: "ECDSA", namedCurve: "P-256" };
-const SIGN = { name: "ECDSA", hash: "SHA-256" };
-export const ALGORITHM = "ECDSA-P256-SHA256";
+const P384 = { key: { name: "ECDSA", namedCurve: "P-384" }, sign: { name: "ECDSA", hash: "SHA-384" } };
+const ML_DSA = { key: { name: "ML-DSA-65" }, sign: { name: "ML-DSA-65" } };
+const P384_LENGTH = 96;
+// Of older versions. Still checked, and used once more to introduce the new key
+const P256 = { key: { name: "ECDSA", namedCurve: "P-256" }, sign: { name: "ECDSA", hash: "SHA-256" } };
 
 const encode = (text) => new TextEncoder().encode(text);
 const toHex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -52,25 +57,53 @@ const enrolmentMessage = (actorId, publicKey) => `TideTreasury key enrolment v1\
 
 export const revocationMessage = (keyId, revokerId) => `TideTreasury key revocation v1\n${keyId}\n${revokerId}`;
 
-async function signText(privateKey, text) {
-  return toHex(await crypto.subtle.sign(SIGN, privateKey, encode(text)));
-}
+const replacementMessage = (oldKeyId, newKeyId) => `TideTreasury key replacement v1\n${oldKeyId}\n${newKeyId}`;
+
+const signWith = async (algorithm, privateKey, text) => toHex(await crypto.subtle.sign(algorithm.sign, privateKey, encode(text)));
+
+const signText = async (key, text) =>
+  (await signWith(P384, key.classical, text)) + (await signWith(ML_DSA, key.postQuantum, text));
 
 // ── Keys kept in this browser ──
 
-/** { privateKey, publicKey (base64), id } or undefined. Structured cloning keeps the key non-extractable. */
+/**
+ * { classical, postQuantum, publicKey, id } or undefined. Structured cloning keeps the private keys non-extractable.
+ * Older versions stored { privateKey, publicKey, id }.
+ */
 export const localKey = (actorId) => useStore("keys", "readonly", (store) => store.get(actorId));
 
 async function createKey() {
-  const pair = await crypto.subtle.generateKey(CURVE, false, ["sign", "verify"]);
-  const spki = await crypto.subtle.exportKey("spki", pair.publicKey);
-  const id = `P256-${toHex(await crypto.subtle.digest("SHA-256", spki)).slice(0, 32)}`;
-  return { privateKey: pair.privateKey, publicKey: toBase64(spki), id };
+  const create = (algorithm) => crypto.subtle.generateKey(algorithm.key, false, ["sign", "verify"]);
+  const classical = await create(P384);
+  const postQuantum = await create(ML_DSA).catch(() => {
+    throw new Error("This browser cannot make post-quantum signatures (ML-DSA). Use a current version of Chrome to approve payments.");
+  });
+  const spki = await Promise.all([classical, postQuantum].map((pair) => crypto.subtle.exportKey("spki", pair.publicKey)));
+  const hash = await crypto.subtle.digest("SHA-256", await new Blob(spki).arrayBuffer());
+  return {
+    classical: classical.privateKey,
+    postQuantum: postQuantum.privateKey,
+    publicKey: spki.map(toBase64).join("."),
+    id: `PQ-${toHex(hash).slice(0, 32)}`,
+  };
 }
 
-async function register(key, actorId) {
-  const proof = await signText(key.privateKey, enrolmentMessage(actorId, key.publicKey));
-  return treasuryApi.enrolSigningKey(key.publicKey, proof, actorId);
+async function register(key, actorId, replacement) {
+  const proof = await signText(key, enrolmentMessage(actorId, key.publicKey));
+  return treasuryApi.enrolSigningKey(key.publicKey, proof, replacement, actorId);
+}
+
+const isOutdated = (key) => !key.publicKey.includes(".");
+
+/** The old key introduces the new one. It is kept until the server has agreed, so that a failed attempt can be repeated. */
+async function replaceOutdated(stored, actorId) {
+  const old = stored.previous ?? stored;
+  const key = stored.previous ? stored : { ...(await createKey()), previous: old };
+  await useStore("keys", "readwrite", (store) => store.put(key, actorId));
+  await register(key, actorId, await signWith(P256, old.privateKey, replacementMessage(old.id, key.id)));
+  const { previous, ...current } = key;
+  await useStore("keys", "readwrite", (store) => store.put(current, actorId));
+  return current;
 }
 
 /** This person's key, created and registered on first use. */
@@ -79,12 +112,13 @@ export async function ensureKey(actor) {
   const active = registered.find((k) => k.actor_id === actor.id && !k.revoked_at);
   let key = await localKey(actor.id);
   if (active) {
+    if (key && active.id === (key.previous ?? key).id && isOutdated(key.previous ?? key)) return replaceOutdated(key, actor.id);
     if (key?.id === active.id) return key;
     throw new Error(
       `This browser does not hold ${actor.name}'s signing key. Use the browser that created it, or ask another committee member to revoke it in Security overview.`
     );
   }
-  if (!key || registered.some((k) => k.id === key.id)) {
+  if (!key || isOutdated(key) || registered.some((k) => k.id === key.id)) {
     key = await createKey();
     await useStore("keys", "readwrite", (store) => store.put(key, actor.id));
   }
@@ -103,14 +137,14 @@ export async function signPayment(expense, actor) {
   const key = await ensureKey(actor);
   const log = await checkLog(actor.id);
   if (!log.valid) throw new Error(`Nothing was signed, because the audit log is not the one this browser saw before. ${log.reason}`);
-  const signature = await signText(key.privateKey, approvalMessage(expense.id, digest, actor.id, actor.role, log.newest));
+  const signature = await signText(key, approvalMessage(expense.id, digest, actor.id, actor.role, log.newest));
   return treasuryApi.signExpense(expense.id, signature, log.newest, actor.id);
 }
 
 /** Signed as well: a stolen login alone must not be able to make room for a new key. */
 export async function revokeKey(keyId, actor) {
   const own = await ensureKey(actor);
-  return treasuryApi.revokeSigningKey(keyId, await signText(own.privateKey, revocationMessage(keyId, actor.id)), actor.id);
+  return treasuryApi.revokeSigningKey(keyId, await signText(own, revocationMessage(keyId, actor.id)), actor.id);
 }
 
 /** For the attack tests: a well-formed signature by someone who does not have the approver's key. */
@@ -119,9 +153,24 @@ export async function attackWithOwnKey(expense, actor) {
   const seen = { seq: 1, hash: "0".repeat(64) };
   const message = approvalMessage(expense.id, expense.digest_hash, actor.id, actor.role, seen);
   return {
-    sign: async () => treasuryApi.signExpense(expense.id, await signText(key.privateKey, message), seen, actor.id),
+    sign: async () => treasuryApi.signExpense(expense.id, await signText(key, message), seen, actor.id),
     replaceKey: () => register(key, actor.id),
   };
+}
+
+async function verifyWith(algorithm, publicKey, signature, text) {
+  const key = await crypto.subtle.importKey("spki", fromBase64(publicKey), algorithm.key, false, ["verify"]);
+  return crypto.subtle.verify(algorithm.sign, key, signature, encode(text));
+}
+
+async function verifyText(publicKey, signatureHex, text) {
+  const signature = fromHex(signatureHex);
+  const [classical, postQuantum] = publicKey.split(".");
+  if (!postQuantum) return verifyWith(P256, classical, signature, text);
+  return (
+    (await verifyWith(P384, classical, signature.slice(0, P384_LENGTH), text)) &&
+    (await verifyWith(ML_DSA, postQuantum, signature.slice(P384_LENGTH), text))
+  );
 }
 
 /** Recomputes the digest and checks every signature here, without asking the server for a verdict. */
@@ -130,10 +179,9 @@ export async function verifyPayment(expense, keys) {
   const signatures = await Promise.all(
     expense.signatures.map(async (sig) => {
       const key = keys.find((k) => k.id === sig.key_id && k.actor_id === sig.signer_id);
-      if (!key || sig.algorithm !== ALGORITHM) return false;
-      const publicKey = await crypto.subtle.importKey("spki", fromBase64(key.public_key), CURVE, false, ["verify"]);
+      if (!key) return false;
       const message = approvalMessage(expense.id, digest, sig.signer_id, sig.signer_role, sig.log_seq && { seq: sig.log_seq, hash: sig.log_hash });
-      return crypto.subtle.verify(SIGN, publicKey, fromHex(sig.signature_hex), encode(message));
+      return verifyText(key.public_key, sig.signature_hex, message);
     })
   );
   return { digestMatches: digest === expense.digest_hash, signatures };

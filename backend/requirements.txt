@@ -11,5 +11,5 @@ pillow>=11
 rapidocr>=3.10,<4
 onnxruntime>=1.20
 anthropic>=2.25,<3
-cryptography>=43
+cryptography>=51
 pyjwt[crypto]>=2.9

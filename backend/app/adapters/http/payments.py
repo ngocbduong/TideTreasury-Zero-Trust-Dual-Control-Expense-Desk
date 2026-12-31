@@ -104,7 +104,7 @@ def list_signing_keys(services: Services, actor: SignedIn):
 
 @router.post("/api/signing-keys", status_code=201)
 def enrol_signing_key(body: EnrolKeyRequest, services: Services, actor: SignedIn):
-    return asdict(services.signing_key_svc.enrol(actor, body.public_key, body.proof))
+    return asdict(services.signing_key_svc.enrol(actor, body.public_key, body.proof, body.replacement))
 
 
 @router.post("/api/signing-keys/{key_id}/revoke")

@@ -72,8 +72,9 @@ export const treasuryApi = {
       body: { signature, log_seq: seen.seq, log_hash: seen.hash },
     }),
   listSigningKeys: (actorId) => apiRequest("/api/signing-keys", { actorId }),
-  enrolSigningKey: (publicKey, proof, actorId) =>
-    apiRequest("/api/signing-keys", { method: "POST", actorId, body: { public_key: publicKey, proof } }),
+  /** `replacement` is made with the person's P-256 key when the new key replaces it. */
+  enrolSigningKey: (publicKey, proof, replacement, actorId) =>
+    apiRequest("/api/signing-keys", { method: "POST", actorId, body: { public_key: publicKey, proof, replacement } }),
   revokeSigningKey: (keyId, signature, actorId) =>
     apiRequest(`/api/signing-keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST", actorId, body: { signature } }),
   /** From entry `since` on. */

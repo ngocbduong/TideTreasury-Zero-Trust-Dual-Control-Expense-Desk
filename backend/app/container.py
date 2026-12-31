@@ -15,7 +15,7 @@ from app.adapters.ledger_anchor import AnchorFile
 from app.adapters.ocr_adapter import LocalOcrAdapter
 from app.adapters.ollama_llm import OllamaLlm
 from app.adapters.rule_based_llm import RuleBasedLlm
-from app.adapters.signatures import EcdsaSignatureVerifier
+from app.adapters.signatures import HybridSignatureVerifier
 from app.adapters.sqlite_uow import SQLiteUnitOfWork, default_anchor_path, init_database
 from app.adapters.tidecloak_identity import TideCloakIdentityVerifier
 from app.application.agent_intake import AgentIntakeService
@@ -83,7 +83,7 @@ class AppContainer:
 
         self.config = PolicyConfig()
         self.identity = identity_from_environment()
-        self.verifier = EcdsaSignatureVerifier()
+        self.verifier = HybridSignatureVerifier()
         documents = LocalOcrAdapter()
         self.anchor = AnchorFile(os.environ.get("LEDGER_ANCHOR") or default_anchor_path(self.db_path))
         self.uow_factory = lambda: SQLiteUnitOfWork(self.db_path, self.anchor)

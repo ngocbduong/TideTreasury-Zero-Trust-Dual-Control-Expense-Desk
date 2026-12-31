@@ -55,7 +55,13 @@ def llm_from_environment() -> Optional[LlmPort]:
 
 
 def identity_from_environment() -> IdentityVerifierPort:
-    mode = os.environ.get("AUTH_MODE", "demo")
+    """AUTH_MODE has no default: the demo tokens are public, so a forgotten setting must not let anyone in."""
+    mode = os.environ.get("AUTH_MODE", "").strip().lower()
+    if not mode:
+        raise ValueError(
+            "AUTH_MODE is not set. Use AUTH_MODE=tidecloak for real sign-in, or AUTH_MODE=demo on your own computer: "
+            "its tokens are public, so anyone who can reach the app can sign in as the CEO."
+        )
     if mode == "demo":
         return LocalIdentityVerifier()
     if mode == "tidecloak":

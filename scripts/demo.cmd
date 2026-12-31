@@ -15,6 +15,7 @@ where ollama >nul 2>nul && ollama show nuextract3-text >nul 2>nul && set AGENT_M
 echo Invoice agent: %AGENT_MODE%
 if "%AGENT_MODE%"=="local" echo The models load in the background. The first scan can take two minutes; e-invoices work at once.
 set TIDETREASURY_DB=demo.db
+set AUTH_MODE=demo
 if /i "%~1"=="login" (
   set AUTH_MODE=tidecloak
   set TIDETREASURY_DB=demo-login.db

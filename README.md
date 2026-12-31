@@ -12,7 +12,7 @@
 | Quorum | **Real rules, enforced by the server** over separate signatures. This is not threshold cryptography: a modified server could still ignore the rules, but it could not forge the missing signatures. |
 | Audit log | **Real.** SHA-256 hash chain, recomputed in the auditor's browser. It detects edits. It does not detect a full rewrite by someone who controls the database, because no copy of the last hash is kept elsewhere. |
 | Changed payments | **Detected.** The approver's browser recomputes the digest from the values on screen before it signs. The server checks the digest and all earlier signatures before it accepts a new one. |
-| Login | **Demo by default.** An identity switcher with fixed development tokens. `AUTH_MODE=tidecloak` replaces it: the backend then checks a TideCloak token and a DPoP proof on every request and refuses demo tokens. Run by hand against a local TideCloak server: three people signed in with passwords and took a payment to Paid. In that local realm the server checks the passwords; sign-in through the Tide network (`setup.py create`) has not been completed. |
+| Login | **You choose.** The backend does not start without `AUTH_MODE`. `demo` gives an identity switcher with fixed, public development tokens, for your own computer only. `tidecloak` replaces it: the backend then checks a TideCloak token and a DPoP proof on every request and refuses demo tokens. Run by hand against a local TideCloak server: three people signed in with passwords and took a payment to Paid. In that local realm the server checks the passwords; sign-in through the Tide network (`setup.py create`) has not been completed. |
 | First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first. |
 | Payment | **None.** "Disbursed" only means that the approval rules were met. |
 
@@ -225,7 +225,7 @@ The decision above stands for scanning, sampling, vouching, quorum and signing: 
 ### 1. Run Backend via Docker Compose
 ```bash
 cd TideTreasury
-docker compose up --build -d
+AUTH_MODE=demo docker compose up --build -d      # PowerShell: $env:AUTH_MODE="demo"; docker compose up --build -d
 ```
 * Backend API & Swagger Docs: **`http://localhost:8000/docs`**
 * TideCloak sign-in (optional, needs Docker): copy `.env.example` to `.env`, set the administrator password, then:

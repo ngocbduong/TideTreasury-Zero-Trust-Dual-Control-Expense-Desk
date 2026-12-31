@@ -150,6 +150,16 @@ def test_exactly_one_seat_is_needed(tc, roles):
     assert "exactly one" in resp.json()["detail"]
 
 
+@pytest.mark.parametrize("value", [None, "", " "], ids=["unset", "empty", "blank"])
+def test_demo_sign_in_has_to_be_asked_for(tmp_path, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("AUTH_MODE")
+    else:
+        monkeypatch.setenv("AUTH_MODE", value)
+    with pytest.raises(ValueError, match="AUTH_MODE=demo"):
+        create_app(tmp_path / "x.db")
+
+
 def test_bad_configuration_stops_the_start(tmp_path, adapter, monkeypatch):
     monkeypatch.setenv("AUTH_MODE", "tidecloack")
     with pytest.raises(ValueError, match="AUTH_MODE"):

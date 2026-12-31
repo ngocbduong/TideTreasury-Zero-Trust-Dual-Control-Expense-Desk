@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import tempfile
 from collections import Counter
@@ -40,6 +41,7 @@ def _same(field: str, got: Any, want: Any) -> bool:
 
 
 def run_case(case: Case, llm: LlmPort, as_scan: bool = False) -> Dict[str, Any]:
+    os.environ.setdefault("AUTH_MODE", "demo")  # nobody signs in here: the cases call the service directly
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
         container = AppContainer(Path(folder) / "eval.db", llm)
         row: Dict[str, Any] = {"case": case.id, "kind": case.kind, "variant": case.variant, "error": None}

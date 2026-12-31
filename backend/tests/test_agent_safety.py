@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 
 import pytest
@@ -220,6 +221,13 @@ def test_changed_account_of_a_known_payee_reaches_the_approvers_and_adds_a_signa
     expense = _confirm(tc, draft, reviewed=["iban_or_account"]).json()
     assert "AI-DRAFT-IBAN_OR_ACCOUNT-ACCOUNT_CHANGED" in [f["rule_id"] for f in expense["risk_flags"]]
     assert expense["required_quorum"] == 2
+
+    # The old account comes from a colleague's payment: approvers need it, the employee must not learn it
+    evidence = next(e for e in draft["evidence"] if e["field"] == "iban_or_account")
+    assert "another account" in evidence["note"] and evidence["other_value"] is None
+    listed = tc.get("/api/agent/drafts", headers=_auth("alice")).json()
+    assert EVIL_IBAN not in json.dumps([draft, expense, listed])
+    assert EVIL_IBAN in json.dumps(next(e for e in _expenses(tc) if e["id"] == expense["id"])["risk_flags"])
 
 
 def test_client_cannot_forge_provenance_or_flags(start):

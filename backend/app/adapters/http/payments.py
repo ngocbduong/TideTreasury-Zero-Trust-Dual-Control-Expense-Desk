@@ -8,6 +8,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Header, Query
 
 from app.adapters.http.access import Services, SignedIn
+from app.adapters.http.confidential import flag_for_employee
 from app.adapters.http.schemas import EnrolKeyRequest, RejectExpenseRequest, SignExpenseRequest, SubmitExpenseRequest
 from app.application.services import SubmitExpenseCommand
 from app.container import AppContainer
@@ -20,6 +21,7 @@ def expense_response(services: AppContainer, expense: Expense, actor: Actor) -> 
     body = {**asdict(expense), "approval": asdict(services.disbursement_svc.approval_view(expense, actor))}
     if not actor.is_committee:
         body["release_token"] = None
+        body["risk_flags"] = [flag_for_employee(f) for f in body["risk_flags"]]
     return body
 
 

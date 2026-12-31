@@ -10,10 +10,10 @@
 |---|---|
 | Signatures | **Real.** ECDSA P-256 with the Web Crypto API. Each approver's private key is created in their browser and cannot be exported. The server stores public keys, so it can check a signature but not create one. |
 | Quorum | **Real rules, enforced by the server** over separate signatures. This is not threshold cryptography: a modified server could still ignore the rules, but it could not forge the missing signatures. |
-| Audit log | **Real.** SHA-256 hash chain, recomputed in the auditor's browser. It detects edits. It does not detect a full rewrite by someone who controls the database, because no copy of the last hash is kept elsewhere. |
-| Changed payments | **Detected.** The approver's browser recomputes the digest from the values on screen before it signs. The server checks the digest and all earlier signatures before it accepts a new one. |
+| Audit log | **Real.** SHA-256 hash chain, recomputed in the auditor's browser. It detects edits. The newest hash is also noted in a file outside the database (`LEDGER_ANCHOR`), so deleting the newest entries is detected too. Approvers are witnesses as well: each signature names the newest entry their browser had checked, and the browser remembers it. Someone who rewrites the database and that file therefore contradicts the approvers' signatures and is noticed by their browsers. **Not covered:** entries that no approver had seen yet, and a web server that sends approvers changed JavaScript. In the demo one browser plays everyone, so there is only one witness. |
+| Changed payments | **Detected.** The approver's browser recomputes the digest from the values on screen before it signs. Before the server accepts a signature, it checks the digest and all earlier signatures, and compares the request, its quorum, its warnings and the signing keys with the audit log. A request whose status or values do not match the log is shown as such, and does not count as paid. |
 | Login | **You choose.** The backend does not start without `AUTH_MODE`. `demo` gives an identity switcher with fixed, public development tokens, for your own computer only. `tidecloak` replaces it: the backend then checks a TideCloak token and a DPoP proof on every request and refuses demo tokens. Run by hand against a local TideCloak server: three people signed in with passwords and took a payment to Paid. In that local realm the server checks the passwords; sign-in through the Tide network (`setup.py create`) has not been completed. |
-| First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first. |
+| First key registration | **Trusts the demo login.** After that, a login alone cannot replace the key: another committee member must revoke it first, and must sign that with their own key. If nobody on the committee holds a key any more, only someone with server access can help. A member who has never registered a key can still be impersonated with a stolen login, so everyone should register one at the start. Revoking also removes the key's signatures from unpaid requests. |
 | Payment | **None.** "Disbursed" only means that the approval rules were met. |
 
 ## E-invoices: read as data, no AI
@@ -113,7 +113,7 @@ Mapped to the [OWASP Top 10 for Agentic Applications](https://genai.owasp.org/ai
 | Hidden text says "approve now" | No tool can submit or sign | ASI01, ASI02 |
 | Hidden text swaps the account or amount | Checks against the text, second reader and past payments; the employee must review | ASI01 |
 | The agent's user approves the result | `requester_id` is that user, so self-approval is blocked | ASI03 |
-| Splitting into many small drafts | Daily mandate, plus a rule that adds up each requester's small requests | ASI02 |
+| Splitting into many small drafts | Daily mandate, plus rules that add up small requests per requester (24 hours) and per account (30 days) | ASI02 |
 | Endless tool calls | Hard limits on calls, turns and time | ASI02 |
 
 **What remains:** a consistent fake invoice from a new supplier passes these checks, because nothing contradicts it. The approvers are the last line of defence. For a PDF with a text layer, the checks use that layer, so invisible text can cause a warning. Handwriting and invoices in languages other than English, German and French were not tested.
@@ -233,7 +233,7 @@ AUTH_MODE=demo docker compose up --build -d      # PowerShell: $env:AUTH_MODE="d
   2. `python scripts/tidecloak/setup.py local` creates a local realm and test accounts, and writes their passwords to `.env`
   3. `scripts\demo.cmd login`
 
-### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests (233 Tests)
+### 2. Run Backend Unit, Red-Team, Agent Safety, Planning, Full-IFRS, FP Reduction, Large-GL & OCR Tests
 ```bash
 cd TideTreasury/backend
 pip install -r requirements.txt
@@ -250,6 +250,10 @@ npm run dev
 Open **`http://localhost:5174`** in your browser. The backend must be running: every page uses the live API. The app opens on a clickable **Workflow map**. The menu has three areas: **Payments** (approvals, approval matrix, new request, AI invoice draft), **Audit** (six numbered steps and the audit trail) and **Security** (control status, signing rules, attack tests). On an empty database, choose **Submit sample requests** to create demo data.
 
 > **Demo identities:** the identity switcher uses fixed development tokens (`token-cfo`, ...), so do not expose this build to real users. Signing keys belong to one browser: a new browser or cleared site data needs the old key revoked in **Security > Overview**.
+
+The backend answers only to `localhost`, `127.0.0.1`, the host of `APP_ORIGIN` and the names in `ALLOWED_HOSTS` (comma-separated). Requests submitted before a version that logs their quorum and warnings cannot be signed: reject them and submit them again.
+
+The anchor file is `<database>.anchor` unless `LEDGER_ANCHOR` names another path. In production, put it where the database administrator cannot write. It belongs to the database: if you delete or restore the database, no payment is released until the file is deleted or restored with it. A new file for a log that already has entries is itself recorded in the log. Approvers' browsers then also say that the log is not the one they saw, and sign again after a click on **The database was replaced on purpose**.
 
 On Windows, `scripts\demo.cmd` starts the backend and the UI together, without AI and with `backend/demo.db`. It needs step 2's packages in `backend/.venv`.
 

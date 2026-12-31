@@ -20,6 +20,10 @@ class IdentityVerifierPort(Protocol):
 
     def verify(self, authorization: str, proof: str, method: str, path: str) -> Actor: ...
 
+    def check_login(self, authorization: str) -> None:
+        """Cheap first check, before a body is read. Raises AuthenticationError; `verify` still decides."""
+        ...
+
 
 class InvalidPublicKeyError(ValueError):
     pass
@@ -69,4 +73,5 @@ class EvidenceExporterPort(Protocol):
         entries: Sequence[AuditEntry],
         integrity_valid: bool,
         root_hash: str,
+        mismatched: Sequence[str],
     ) -> Tuple[str, bytes]: ...

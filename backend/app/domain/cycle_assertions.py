@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import Dict, List, Optional, Protocol, Sequence
 
-from .csv_input import AuditInputError, parse_amount, read_csv_rows
+from .csv_input import MAX_NUMBER, AuditInputError, parse_amount, read_csv_rows
 
 AUDIT_CYCLES: List[str] = [
     "Revenue & AR",
@@ -199,9 +199,10 @@ def _opt_float(raw: Optional[str]) -> Optional[float]:
     if not s:
         return None
     try:
-        return float(s)
+        value = float(s)
     except ValueError:
         return None
+    return value if abs(value) <= MAX_NUMBER else None
 
 
 def _opt_int(raw: Optional[str]) -> Optional[int]:
@@ -210,7 +211,7 @@ def _opt_int(raw: Optional[str]) -> Optional[int]:
         return None
     try:
         return int(float(s))
-    except ValueError:
+    except (ValueError, OverflowError):
         return None
 
 

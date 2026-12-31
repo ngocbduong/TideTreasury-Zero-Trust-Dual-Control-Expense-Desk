@@ -1,6 +1,9 @@
 // Real signatures with the Web Crypto API. Each approver's private key is created in this browser, cannot
 // be exported, and never leaves it. The server stores public keys and checks what is sent.
 
+import { checkLog } from "./auditLog.js";
+import { useStore } from "./browserStore.js";
+import { sha256 } from "./sha256.js";
 import { treasuryApi } from "./treasuryApi.js";
 
 const CURVE = { name: "ECDSA", namedCurve: "P-256" };
@@ -12,10 +15,6 @@ const toHex = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).
 const fromHex = (hex) => Uint8Array.from(hex.match(/../g) ?? [], (pair) => parseInt(pair, 16));
 const toBase64 = (buffer) => btoa(String.fromCharCode(...new Uint8Array(buffer)));
 const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
-
-async function sha256(text) {
-  return toHex(await crypto.subtle.digest("SHA-256", encode(text)));
-}
 
 // ── The bytes that are signed. Must match backend/app/domain (checked by signing.test.js) ──
 
@@ -43,10 +42,15 @@ function canonicalPayment(expense) {
 
 export const paymentDigest = (expense) => sha256(canonicalPayment(expense));
 
-export const approvalMessage = (expenseId, digest, signerId, signerRole) =>
-  `TideTreasury approval v1\n${expenseId}\n${digest}\n${signerId}\n${signerRole}`;
+/** `seen` is the newest log entry this browser has checked. Signatures of older versions do not have it. */
+export const approvalMessage = (expenseId, digest, signerId, signerRole, seen) => {
+  const payment = `${expenseId}\n${digest}\n${signerId}\n${signerRole}`;
+  return seen ? `TideTreasury approval v2\n${payment}\n${seen.seq}\n${seen.hash}` : `TideTreasury approval v1\n${payment}`;
+};
 
 const enrolmentMessage = (actorId, publicKey) => `TideTreasury key enrolment v1\n${actorId}\n${publicKey}`;
+
+export const revocationMessage = (keyId, revokerId) => `TideTreasury key revocation v1\n${keyId}\n${revokerId}`;
 
 async function signText(privateKey, text) {
   return toHex(await crypto.subtle.sign(SIGN, privateKey, encode(text)));
@@ -54,32 +58,8 @@ async function signText(privateKey, text) {
 
 // ── Keys kept in this browser ──
 
-function openStore() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("tidetreasury-signing", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("keys");
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-}
-
-async function useStore(mode, action) {
-  const db = await openStore();
-  try {
-    return await new Promise((resolve, reject) => {
-      const transaction = db.transaction("keys", mode);
-      const request = action(transaction.objectStore("keys"));
-      transaction.oncomplete = () => resolve(request.result);
-      transaction.onerror = () => reject(transaction.error);
-      transaction.onabort = () => reject(transaction.error);
-    });
-  } finally {
-    db.close();
-  }
-}
-
 /** { privateKey, publicKey (base64), id } or undefined. Structured cloning keeps the key non-extractable. */
-export const localKey = (actorId) => useStore("readonly", (store) => store.get(actorId));
+export const localKey = (actorId) => useStore("keys", "readonly", (store) => store.get(actorId));
 
 async function createKey() {
   const pair = await crypto.subtle.generateKey(CURVE, false, ["sign", "verify"]);
@@ -106,7 +86,7 @@ export async function ensureKey(actor) {
   }
   if (!key || registered.some((k) => k.id === key.id)) {
     key = await createKey();
-    await useStore("readwrite", (store) => store.put(key, actor.id));
+    await useStore("keys", "readwrite", (store) => store.put(key, actor.id));
   }
   await register(key, actor.id);
   return key;
@@ -121,16 +101,25 @@ export async function signPayment(expense, actor) {
     throw new Error(`${expense.id} does not match its digest, so nothing was signed. Its stored values may have been changed.`);
   }
   const key = await ensureKey(actor);
-  const signature = await signText(key.privateKey, approvalMessage(expense.id, digest, actor.id, actor.role));
-  return treasuryApi.signExpense(expense.id, signature, actor.id);
+  const log = await checkLog(actor.id);
+  if (!log.valid) throw new Error(`Nothing was signed, because the audit log is not the one this browser saw before. ${log.reason}`);
+  const signature = await signText(key.privateKey, approvalMessage(expense.id, digest, actor.id, actor.role, log.newest));
+  return treasuryApi.signExpense(expense.id, signature, log.newest, actor.id);
+}
+
+/** Signed as well: a stolen login alone must not be able to make room for a new key. */
+export async function revokeKey(keyId, actor) {
+  const own = await ensureKey(actor);
+  return treasuryApi.revokeSigningKey(keyId, await signText(own.privateKey, revocationMessage(keyId, actor.id)), actor.id);
 }
 
 /** For the attack tests: a well-formed signature by someone who does not have the approver's key. */
 export async function attackWithOwnKey(expense, actor) {
   const key = await createKey();
-  const message = approvalMessage(expense.id, expense.digest_hash, actor.id, actor.role);
+  const seen = { seq: 1, hash: "0".repeat(64) };
+  const message = approvalMessage(expense.id, expense.digest_hash, actor.id, actor.role, seen);
   return {
-    sign: async () => treasuryApi.signExpense(expense.id, await signText(key.privateKey, message), actor.id),
+    sign: async () => treasuryApi.signExpense(expense.id, await signText(key.privateKey, message), seen, actor.id),
     replaceKey: () => register(key, actor.id),
   };
 }
@@ -143,31 +132,9 @@ export async function verifyPayment(expense, keys) {
       const key = keys.find((k) => k.id === sig.key_id && k.actor_id === sig.signer_id);
       if (!key || sig.algorithm !== ALGORITHM) return false;
       const publicKey = await crypto.subtle.importKey("spki", fromBase64(key.public_key), CURVE, false, ["verify"]);
-      const message = approvalMessage(expense.id, digest, sig.signer_id, sig.signer_role);
+      const message = approvalMessage(expense.id, digest, sig.signer_id, sig.signer_role, sig.log_seq && { seq: sig.log_seq, hash: sig.log_hash });
       return crypto.subtle.verify(SIGN, publicKey, fromHex(sig.signature_hex), encode(message));
     })
   );
   return { digestMatches: digest === expense.digest_hash, signatures };
-}
-
-const GENESIS_HASH = "GENESIS_BLOCK_TIDETREASURY_V2";
-const SHOWN_FIELDS = ["seq_id", "timestamp", "actor_id", "actor_name", "action", "expense_id", "details", "prev_hash", "verified"];
-
-/** Recomputes the audit chain here and checks that the hashed text says what the table shows. */
-export async function verifyLedger(entries, payloads) {
-  if (entries.length !== payloads.length) return { valid: false, reason: "The number of entries differs. Reload the page." };
-  let previous = GENESIS_HASH;
-  for (const [i, entry] of entries.entries()) {
-    const { payload } = payloads[i];
-    const isV2 = entry.entry_hash.startsWith("v2:");
-    const hashed = JSON.parse(payload);
-    const problem =
-      (hashed.seq_id !== i + 1 && "is missing or out of order") ||
-      (hashed.prev_hash !== previous && "does not link to the entry before it") ||
-      ((isV2 ? "v2:" : "") + (await sha256(payload)) !== entry.entry_hash && "does not match its hash") ||
-      (SHOWN_FIELDS.some((f) => f in hashed && hashed[f] !== entry[f]) && "shows different values from those hashed");
-    if (problem) return { valid: false, reason: `Entry ${entry.seq_id} ${problem}.` };
-    previous = entry.entry_hash;
-  }
-  return { valid: true, total: entries.length };
 }

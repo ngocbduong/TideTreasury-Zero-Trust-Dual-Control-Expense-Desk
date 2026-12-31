@@ -27,7 +27,13 @@ class LocalIdentityVerifier:
     def __init__(self, directory: Dict[str, Actor] | None = None) -> None:
         self._directory = directory or DEFAULT_ACTORS
 
+    def check_login(self, authorization: str) -> None:
+        self._actor(authorization)
+
     def verify(self, authorization: str, proof: str, method: str, path: str) -> Actor:
+        return self._actor(authorization)
+
+    def _actor(self, authorization: str) -> Actor:
         clean = authorization.removeprefix("Bearer ").strip()
         actor = self._directory.get(clean)
         if actor is None:

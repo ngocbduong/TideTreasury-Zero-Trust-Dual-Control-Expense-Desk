@@ -65,14 +65,19 @@ export const treasuryApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body: expense,
     }),
-  signExpense: (expenseId, signature, actorId) =>
-    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/sign`, { method: "POST", actorId, body: { signature } }),
+  signExpense: (expenseId, signature, seen, actorId) =>
+    apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/sign`, {
+      method: "POST",
+      actorId,
+      body: { signature, log_seq: seen.seq, log_hash: seen.hash },
+    }),
   listSigningKeys: (actorId) => apiRequest("/api/signing-keys", { actorId }),
   enrolSigningKey: (publicKey, proof, actorId) =>
     apiRequest("/api/signing-keys", { method: "POST", actorId, body: { public_key: publicKey, proof } }),
-  revokeSigningKey: (keyId, actorId) =>
-    apiRequest(`/api/signing-keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST", actorId }),
-  listLedgerPayloads: (actorId) => apiRequest("/api/audit/payloads", { actorId }),
+  revokeSigningKey: (keyId, signature, actorId) =>
+    apiRequest(`/api/signing-keys/${encodeURIComponent(keyId)}/revoke`, { method: "POST", actorId, body: { signature } }),
+  /** From entry `since` on. */
+  listLedgerPayloads: (actorId, since = 1) => apiRequest(`/api/audit/payloads?since=${since}`, { actorId }),
   rejectExpense: (expenseId, reason, actorId) =>
     apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/reject`, { method: "POST", actorId, body: { reason } }),
   sourceInvoice: (expenseId, actorId) => apiRequest(`/api/expenses/${encodeURIComponent(expenseId)}/invoice`, { actorId }),

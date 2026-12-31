@@ -17,6 +17,8 @@ export function startTideSession(iam) {
   tideSession = iam;
 }
 
+export const sessionKind = () => (tideSession ? "tidecloak" : "demo");
+
 /** With TideCloak the token decides who is calling, and `actorId` has no effect. */
 export async function authorizedFetch(path, { actorId, ...options }) {
   if (!tideSession) {

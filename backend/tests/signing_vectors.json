@@ -15,7 +15,10 @@
       "invoice_sha256": null
     },
     "digest": "e326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded",
-    "message": "TideTreasury approval v1\nEXP-1\ne326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded\napprover-cfo\nCFO"
+    "message": "TideTreasury approval v1\nEXP-1\ne326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded\napprover-cfo\nCFO",
+    "log_seq": 7,
+    "log_hash": "v2:1111111111111111111111111111111111111111111111111111111111111111",
+    "message_v2": "TideTreasury approval v2\nEXP-1\ne326cf18bf6a15995faa95aa41c512bc66ab22e77a9b00e2e70bfd7ca6e93ded\napprover-cfo\nCFO\n7\nv2:1111111111111111111111111111111111111111111111111111111111111111"
   },
   {
     "expense": {
@@ -33,7 +36,10 @@
       "invoice_sha256": "abababababababababababababababababababababababababababababababab"
     },
     "digest": "0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2",
-    "message": "TideTreasury approval v1\nEXP-2\n0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2\napprover-cfo\nCFO"
+    "message": "TideTreasury approval v1\nEXP-2\n0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2\napprover-cfo\nCFO",
+    "log_seq": 14,
+    "log_hash": "v2:2222222222222222222222222222222222222222222222222222222222222222",
+    "message_v2": "TideTreasury approval v2\nEXP-2\n0e191be6115b6fbd36c33cd18a74e41841f4b9603f07fbc36f88d138242f74a2\napprover-cfo\nCFO\n14\nv2:2222222222222222222222222222222222222222222222222222222222222222"
   },
   {
     "expense": {
@@ -51,6 +57,9 @@
       "invoice_sha256": null
     },
     "digest": "d34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794",
-    "message": "TideTreasury approval v1\nEXP-3\nd34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794\napprover-cfo\nCFO"
+    "message": "TideTreasury approval v1\nEXP-3\nd34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794\napprover-cfo\nCFO",
+    "log_seq": 21,
+    "log_hash": "v2:3333333333333333333333333333333333333333333333333333333333333333",
+    "message_v2": "TideTreasury approval v2\nEXP-3\nd34ec70cc23c0ab130b158165b69b65e7d3ddf79931dbac90080c0b291917794\napprover-cfo\nCFO\n21\nv2:3333333333333333333333333333333333333333333333333333333333333333"
   }
 ]

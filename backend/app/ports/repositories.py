@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from app.domain.agent import AgentRun, ExpenseDraft
 from app.domain.erp_scanner import ExpectedPattern
+from app.domain.ledger import LedgerAnchor
 from app.domain.models import AuditEntry, Expense
 from app.domain.signing import SigningKey
 
@@ -38,6 +39,10 @@ class AuditLedgerRepo(Protocol):
     ) -> AuditEntry: ...
 
     def list_all(self) -> List[AuditEntry]: ...
+
+    def anchor(self) -> LedgerAnchor:
+        """The newest entry as noted outside the database."""
+        ...
 
 
 class ExpectedPatternRepo(Protocol):

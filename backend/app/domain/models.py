@@ -32,6 +32,10 @@ class Role(str, Enum):
     AGENT = "AGENT"  # AI agent: prepares drafts, never submits or signs
 
 
+# Far above any payment, and far below where a float loses cents or becomes infinite
+MIN_AMOUNT = 0.01
+MAX_AMOUNT = 1e13
+
 COMMITTEE_ROLES: FrozenSet[Role] = frozenset({Role.CEO, Role.CFO, Role.CCO, Role.AUDITOR})
 
 
@@ -56,6 +60,9 @@ class SignatureRecord:
     signature_hex: str
     signed_at: str
     algorithm: str = "SIMULATED"  # rows written before real signatures; they never verify
+    # The newest log entry that the signer's browser had checked. Part of what was signed
+    log_seq: Optional[int] = None
+    log_hash: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -90,6 +97,9 @@ class PolicyConfig:
     split_tx_window_hours: int = 24
     # Small requests one person may raise per window, across all accounts, before a second signature is needed
     requester_window_limit_usd: float = 10_000.0
+    # Small requests to one account, by anyone, before a second signature is needed
+    account_window_days: int = 30
+    account_window_limit_usd: float = 10_000.0
     # SoD conflict pairs: an actor holding role A cannot also perform action/role B
     sod_conflict_roles: Tuple[Tuple[Role, Role], ...] = (
         (Role.OPERATOR, Role.AUDITOR),

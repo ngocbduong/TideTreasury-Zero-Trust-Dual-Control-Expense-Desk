@@ -10,9 +10,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+from app.adapters.ledger_anchor import AnchorFile
 from app.domain.agent import AgentRun, DraftStatus, EvidenceStatus, ExpenseDraft, FieldEvidence
 from app.domain.erp_scanner import ExpectedPattern
-from app.domain.ledger import GENESIS_HASH, compute_entry_hash
+from app.domain.ledger import GENESIS_HASH, LedgerAnchor, compute_entry_hash
 from app.domain.models import (
     AuditEntry,
     Expense,
@@ -26,6 +27,8 @@ from app.domain.signing import SigningKey
 from app.ports.repositories import ConcurrencyConflictError
 
 LOCK_WAIT_SECONDS = 10.0
+# JSON has no infinity (RFC 8259). An entry cannot be deleted again, so it must be readable for everyone
+ALLOW_NON_FINITE = False
 
 _SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS expenses (
@@ -126,6 +129,10 @@ CREATE TABLE IF NOT EXISTS agent_runs (
 """
 
 
+def default_anchor_path(db_path: str | Path) -> Path:
+    return Path(f"{db_path}.anchor")
+
+
 def init_database(db_path: str | Path) -> None:
     conn = sqlite3.connect(str(db_path))
     try:
@@ -150,6 +157,8 @@ def _row_to_expense(row: sqlite3.Row) -> Expense:
             signature_hex=s["signature_hex"],
             signed_at=s["signed_at"],
             algorithm=s.get("algorithm", "SIMULATED"),
+            log_seq=s.get("log_seq"),
+            log_hash=s.get("log_hash"),
         )
         for s in json.loads(row["signatures_json"])
     ]
@@ -218,6 +227,8 @@ class _SQLiteExpenseRepo:
                 "signature_hex": s.signature_hex,
                 "signed_at": s.signed_at,
                 "algorithm": s.algorithm,
+                "log_seq": s.log_seq,
+                "log_hash": s.log_hash,
             }
             for s in expense.signatures
         ])
@@ -267,8 +278,18 @@ class _SQLiteExpenseRepo:
 
 
 class _SQLiteAuditLedgerRepo:
-    def __init__(self, conn: sqlite3.Connection) -> None:
+    def __init__(self, conn: sqlite3.Connection, anchor: AnchorFile) -> None:
         self._conn = conn
+        self._anchor = anchor
+        self.unanchored: Optional[LedgerAnchor] = None
+
+    def anchor(self) -> LedgerAnchor:
+        return self._anchor.read()
+
+    def contains(self, noted: LedgerAnchor) -> bool:
+        """Without this check, new entries would take the numbers of deleted ones and hide the gap again."""
+        row = self._conn.execute("SELECT entry_hash FROM audit_ledger WHERE seq_id = ?", (noted.seq_id,)).fetchone()
+        return noted.seq_id == 0 or (row is not None and row["entry_hash"] == noted.entry_hash)
 
     def append(
         self,
@@ -287,6 +308,7 @@ class _SQLiteAuditLedgerRepo:
         prev_hash = last["entry_hash"] if last else GENESIS_HASH
         ts = datetime.now(timezone.utc).isoformat()
         meta = metadata or {}
+        metadata_json = json.dumps(meta, sort_keys=True, allow_nan=ALLOW_NON_FINITE)
         entry_hash = compute_entry_hash(
             seq_id=next_seq,
             timestamp=ts,
@@ -308,9 +330,10 @@ class _SQLiteAuditLedgerRepo:
             """,
             (
                 next_seq, ts, actor_id, actor_name, action, expense_id,
-                details, prev_hash, entry_hash, 1 if verified else 0, json.dumps(meta, sort_keys=True),
+                details, prev_hash, entry_hash, 1 if verified else 0, metadata_json,
             ),
         )
+        self.unanchored = LedgerAnchor(next_seq, entry_hash)
         return AuditEntry(
             seq_id=next_seq,
             timestamp=ts,
@@ -475,8 +498,9 @@ class SQLiteUnitOfWork:
     still be true when the result is saved. Keep slow work such as OCR outside.
     """
 
-    def __init__(self, db_path: str | Path) -> None:
+    def __init__(self, db_path: str | Path, anchor: Optional[AnchorFile] = None) -> None:
         self._db_path = str(db_path)
+        self._anchor = anchor or AnchorFile(default_anchor_path(db_path))
         self._conn: Optional[sqlite3.Connection] = None
 
     def __enter__(self) -> "SQLiteUnitOfWork":
@@ -490,7 +514,7 @@ class SQLiteUnitOfWork:
         repo = _SQLiteExpenseRepo(self._conn)
         self.expenses_read = repo
         self.expenses_write = repo
-        self.audit_ledger = _SQLiteAuditLedgerRepo(self._conn)
+        self.audit_ledger = _SQLiteAuditLedgerRepo(self._conn, self._anchor)
         self.expected_patterns = _SQLiteExpectedPatternRepo(self._conn)
         self.agent = _SQLiteAgentRepo(self._conn)
         self.signing_keys = _SQLiteSigningKeyRepo(self._conn)
@@ -504,8 +528,19 @@ class SQLiteUnitOfWork:
             self._conn = None
 
     def commit(self) -> None:
-        if self._conn is not None:
+        if self._conn is None:
+            return
+        newest = self.audit_ledger.unanchored
+        # A missing file, or a note that no longer fits, stays as it is and shows in every check of the log
+        if newest is None or not self.audit_ledger.contains(self._anchor.read()):
             self._conn.commit()
+            return
+        # Opened first, so that nothing is saved if the note cannot be written. Written last: a note about an
+        # entry that was never saved would look like a deleted entry
+        with self._anchor.open() as file:
+            self._conn.commit()
+            self._anchor.write(file, newest)
+        self.audit_ledger.unanchored = None
 
     def rollback(self) -> None:
         if self._conn is not None:

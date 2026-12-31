@@ -132,6 +132,18 @@ export default function App({ signedInId, onSignOut }) {
               <button className="btn btn-secondary" onClick={actions.refresh}>Try again</button>
             </div>
           )}
+          {desk.seenLog?.valid === false && (
+            <div className="result-box blocked" role="alert">
+              <ShieldAlertIcon className="w-5 h-5" />
+              <div>
+                <strong>The audit log is not the one this browser saw before.</strong> {desk.seenLog.reason} Nothing can be
+                signed here. Compare with the other approvers before you go on.
+              </div>
+              <button className="btn btn-secondary" onClick={actions.acceptNewLog} disabled={desk.busy}>
+                The database was replaced on purpose
+              </button>
+            </div>
+          )}
           {pages[activePage]()}
         </main>
       </div>

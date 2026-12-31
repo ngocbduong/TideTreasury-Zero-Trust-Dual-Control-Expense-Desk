@@ -30,6 +30,7 @@ from app.domain.agent import (
 )
 from app.domain.einvoice import MODEL_PREFIX, DraftSource, EInvoice, check_e_invoice
 from app.domain.models import Actor, Expense, PolicyConfig, Priority, Role
+from app.domain.text import without_hidden
 from app.ports.llm import LlmError, LlmPort, LlmStep, ToolCall, ToolResults, ToolSpec, Turn
 from app.ports.repositories import UnitOfWork
 from app.ports.services import DocumentTextPort, EInvoicePort
@@ -133,6 +134,7 @@ class AgentIntakeService:
             raise GovernanceViolationError(
                 "ROLE_NOT_PERMITTED", f"{owner.name} may not use the invoice agent.", "ITGC-UAM"
             )
+        filename = without_hidden(filename)
         e_invoice = self._e_invoices.read(filename, raw)
         llm = _StatedValues(e_invoice) if e_invoice else self._llm
         if llm is None:
@@ -141,6 +143,7 @@ class AgentIntakeService:
             text = e_invoice.text
         else:
             text, _ = self._documents.extract_text(filename, raw)
+            text = without_hidden(text)
         if not text.strip():
             raise AgentRunError("No readable text in this file. Use the manual form.")
         if len(text) > MAX_INVOICE_CHARS:

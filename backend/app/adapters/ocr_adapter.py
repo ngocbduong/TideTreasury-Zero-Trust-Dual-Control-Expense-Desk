@@ -115,13 +115,16 @@ class LocalOcrAdapter:
         if ext == ".pdf":
             try:
                 from pypdf import PdfReader  # type: ignore
-
+                from pypdf.errors import PyPdfError
+            except ImportError:
+                return self._read_pages(_pdf_pages(raw_bytes))
+            try:
                 reader = PdfReader(io.BytesIO(raw_bytes))
                 txt = "\n".join(page.extract_text() or "" for page in reader.pages)
                 if txt.strip():
                     return txt, synthetic_boxes_from_text(txt), "local-pypdf"
-            except ImportError:
-                pass
+            except (PyPdfError, ValueError, KeyError, TypeError, AttributeError, IndexError, RecursionError):
+                pass  # damaged for this reader; the page reader below gives the final answer
             decoded = raw_bytes.decode("latin-1", errors="ignore")
             if not raw_bytes.lstrip().startswith(b"%PDF") and ("Total" in decoded or "Invoice" in decoded):
                 return decoded, synthetic_boxes_from_text(decoded), "pdf-text-fallback"

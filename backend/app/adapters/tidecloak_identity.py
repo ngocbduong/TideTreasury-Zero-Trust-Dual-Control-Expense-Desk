@@ -23,6 +23,9 @@ from app.ports.services import AuthenticationError
 PROOF_MAX_AGE_SECONDS = 120
 CLOCK_SKEW_SECONDS = 30
 
+_INVALID = (jwt.PyJWTError, KeyError, TypeError, ValueError, AttributeError)
+_SIGN_IN_AGAIN = "The sign-in is not valid. Sign in again."
+
 # One realm role per seat, named after the actor id. Roles are in the signed token; names are not proof.
 SEATS: Dict[str, Actor] = {actor.id: actor for actor in DEFAULT_ACTORS.values()}
 
@@ -55,15 +58,24 @@ class TideCloakIdentityVerifier:
         self._lock = threading.Lock()
 
     def verify(self, authorization: str, proof: str, method: str, path: str) -> Actor:
+        claims = self._claims(authorization)
+        try:
+            self._check_proof(proof, authorization.partition(" ")[2], claims, method, path)
+        except _INVALID as exc:
+            raise AuthenticationError(_SIGN_IN_AGAIN) from exc
+        return self._actor(claims)
+
+    def check_login(self, authorization: str) -> None:
+        self._claims(authorization)  # the proof works only once, so it is left for `verify`
+
+    def _claims(self, authorization: str) -> Dict[str, Any]:
         scheme, _, token = authorization.partition(" ")
         if scheme.lower() != "dpop" or not token:
             raise AuthenticationError("Sign in with TideCloak. A DPoP-bound token is required.")
         try:
-            claims = self._check_token(token)
-            self._check_proof(proof, token, claims, method, path)
-        except (jwt.PyJWTError, KeyError, TypeError, ValueError, AttributeError) as exc:
-            raise AuthenticationError("The sign-in is not valid. Sign in again.") from exc
-        return self._actor(claims)
+            return self._check_token(token)
+        except _INVALID as exc:
+            raise AuthenticationError(_SIGN_IN_AGAIN) from exc
 
     def _check_token(self, token: str) -> Dict[str, Any]:
         claims = jwt.decode(

@@ -24,8 +24,11 @@ from app.domain.agent import (
     FieldEvidence,
 )
 from app.domain.einvoice import DraftSource, check_e_invoice
+from app.domain.fraud_rules import paid_accounts
+from app.domain.ledger import with_logged_payments
 from app.domain.models import Actor, ExpenseStatus, PolicyConfig, Priority, Role
 from app.domain.policies import QuorumCalculator
+from app.domain.text import reference_key
 from app.ports.llm import ToolCall, ToolResult, ToolSpec
 from app.ports.repositories import UnitOfWork
 
@@ -235,9 +238,9 @@ class ToolGateway:
         return {"untrusted_invoice_text": "\n".join(lines)}
 
     def _check_duplicate(self, uow: UnitOfWork, args: CheckDuplicateInput) -> Dict[str, Any]:
-        ref = args.invoice_ref.upper()
+        ref = reference_key(args.invoice_ref)
         exists = any(
-            e.invoice_ref.upper() == ref and e.status not in {ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}
+            reference_key(e.invoice_ref) == ref and e.status not in {ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}
             for e in uow.expenses_read.list_all()
         )
         return {"already_requested": exists}
@@ -305,12 +308,4 @@ class ToolGateway:
 
 
 def known_accounts_for(uow: UnitOfWork, payee: Optional[str]) -> frozenset[str]:
-    """Accounts this payee was really paid on: humans already approved them, so no separate list to protect."""
-    if not payee:
-        return frozenset()
-    name = payee.strip().casefold()
-    return frozenset(
-        e.iban_or_account
-        for e in uow.expenses_read.list_all()
-        if e.status is ExpenseStatus.DISBURSED and e.payee.strip().casefold() == name
-    )
+    return paid_accounts(payee, with_logged_payments(uow.expenses_read.list_all(), uow.audit_ledger.list_all()))

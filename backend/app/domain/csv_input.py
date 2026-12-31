@@ -12,6 +12,10 @@ class AuditInputError(ValueError):
     """Raised when uploaded audit data or parameters cannot be trusted as evidence."""
 
 
+# Far above any booking. Larger numbers could add up to infinity, which JSON cannot hold
+MAX_NUMBER = 1e15
+
+
 def read_csv_rows(csv_text: str, required_columns: Sequence[str], key_column: str) -> List[Dict[str, str]]:
     """Returns rows having a `key_column` value; rejects missing columns and files without usable rows."""
     reader = csv.DictReader(io.StringIO(csv_text.strip()))
@@ -33,6 +37,6 @@ def parse_amount(row: Dict[str, str], column: str, row_id: str) -> float:
         value = float(raw)
     except ValueError:
         value = math.nan
-    if not math.isfinite(value):
+    if not abs(value) <= MAX_NUMBER:  # also true for NaN
         raise AuditInputError(f"Row '{row_id}': column '{column}' is not a valid number ('{raw[:40]}').")
     return value

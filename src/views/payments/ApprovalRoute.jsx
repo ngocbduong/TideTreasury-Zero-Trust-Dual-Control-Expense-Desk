@@ -32,7 +32,7 @@ function routeSteps(expense, committee) {
   if (expense.status === "REJECTED" || expense.status === "BLOCKED") {
     steps.push({ title: expense.status === "REJECTED" ? "Rejected" : "Blocked", who: expense.rejected_by ?? "Server", note: "Not paid", state: "stopped" });
   } else {
-    const paid = expense.status === "DISBURSED";
+    const paid = expense.status === "DISBURSED" && !expense.log_problem;
     steps.push({ title: "Paid", who: expense.payee, note: paid ? "Released" : "After the last signature", state: paid ? "done" : "next" });
   }
   return steps;

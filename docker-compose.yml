@@ -31,6 +31,8 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       TIDETREASURY_DB: /data/tidetreasury.db
+      # Its own volume, so that access to the database does not include it
+      LEDGER_ANCHOR: /anchor/tidetreasury.anchor
       # No default: the backend refuses to start until demo sign-in is asked for with AUTH_MODE=demo
       AUTH_MODE: ${AUTH_MODE:-}
       # The local mode needs Ollama on the same machine, so it does not work in this container.
@@ -40,7 +42,9 @@ services:
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     volumes:
       - treasury_data:/data
+      - treasury_anchor:/anchor
 
 volumes:
   treasury_data:
+  treasury_anchor:
   tidecloak_data:

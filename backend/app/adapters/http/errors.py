@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from fastapi import FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.adapters.file_ingestion import FileIngestionError
@@ -55,7 +56,19 @@ def _governance_violation(_request, exc: GovernanceViolationError) -> JSONRespon
     return JSONResponse(status_code=403, content={"detail": detail})
 
 
+def _invalid_request(_request, exc: RequestValidationError) -> JSONResponse:
+    # Without the sent values: they may not be printable, and an answer need not repeat an account number
+    detail = [{"type": e["type"], "loc": e["loc"], "msg": e["msg"]} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+def _not_text(_request, _exc: UnicodeEncodeError) -> JSONResponse:
+    return JSONResponse(status_code=422, content={"detail": "The request contains characters that are not valid text."})
+
+
 def add_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(UnicodeEncodeError, _not_text)
     for error, status_code in _STATUS.items():
         app.add_exception_handler(error, _handler(status_code))
     app.add_exception_handler(GovernanceViolationError, _governance_violation)

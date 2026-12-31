@@ -31,6 +31,8 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       TIDETREASURY_DB: /data/tidetreasury.db
+      # No default: the backend refuses to start until demo sign-in is asked for with AUTH_MODE=demo
+      AUTH_MODE: ${AUTH_MODE:-}
       # The local mode needs Ollama on the same machine, so it does not work in this container.
       # off, baseline (no AI) or anthropic (sends invoice text to the API: made-up invoices only)
       AGENT_MODE: ${AGENT_MODE:-off}

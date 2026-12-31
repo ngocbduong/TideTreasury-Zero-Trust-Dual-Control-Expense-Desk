@@ -81,6 +81,36 @@ def test_the_committee_sees_every_request(tc, who):
     assert {e["id"] for e in tc.get("/api/expenses", headers=_auth(who)).json()} == ids
 
 
+def _messages(expense):
+    return {f["rule_id"]: f["message"] for f in expense["risk_flags"]}
+
+
+@pytest.mark.parametrize(
+    "rule, secret, change",
+    [
+        ("FRAUD-DUP-INVOICE", "EXP-", {"iban_or_account": "IBAN-2"}),
+        ("FRAUD-SPLIT-TX", "$5,007.00", {"invoice_ref": "INV-2", "amount": 7}),
+    ],
+    ids=["duplicate", "split"],
+)
+def test_a_warning_gives_a_colleagues_details_to_the_committee_only(tc, rule, secret, change):
+    _submit(tc, amount=4_990)
+    _submit(tc, amount=10, invoice_ref="INV-3")
+    mine = _submit(tc, who="james", **change).json()
+    again = tc.get("/api/expenses", headers=_auth("james")).json()[0]
+    for view in (mine, again):
+        assert _messages(view)[rule]  # still told that something needs a check
+        assert secret not in _messages(view)[rule]
+    full = next(e for e in tc.get("/api/expenses", headers=_auth("cfo")).json() if e["id"] == mine["id"])
+    assert secret in _messages(full)[rule]
+
+
+def test_an_employee_still_reads_warnings_about_their_own_behaviour(tc):
+    for n in range(1, 4):
+        last = _submit(tc, amount=4_000, invoice_ref=f"INV-{n}", iban_or_account=f"IBAN-{n}").json()
+    assert "Alice Chen raised 3 small requests" in _messages(last)["FRAUD-REQUESTER-CUMULATIVE"]
+
+
 def test_sysadmin_sees_only_own_requests(tc):
     _submit(tc)
     own = _submit(tc, who="rogue", invoice_ref="INV-2").json()["id"]

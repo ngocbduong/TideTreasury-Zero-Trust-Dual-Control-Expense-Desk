@@ -219,8 +219,8 @@ export function useAuditScanner(actorId) {
         samplingReport?.mus_sample?.selected_docs?.length > 0
           ? samplingReport.mus_sample.selected_docs
           : [
-              { doc_number: "BKPF-0001", amount: 50000, posting_date: "2026-11-14" },
-              { doc_number: "BKPF-0004", amount: 8123.45, posting_date: "2026-11-17" },
+              { doc_number: "BKPF-0001", amount: 50000, posting_date: "2026-11-14", iban: "NL91ABNA0417164300" },
+              { doc_number: "BKPF-0004", amount: 8123.45, posting_date: "2026-11-17", iban: "DE89370400440532013000" },
               { doc_number: "BKPF-0009", amount: 8340.5, posting_date: "2026-11-17" },
             ];
       await run(async () => {
@@ -242,7 +242,7 @@ export function useAuditScanner(actorId) {
       { type: "text/plain" }
     );
     const f2 = new File(
-      ["COMMERCIAL INVOICE\nInvoice No: BKPF-0004\nDate: 2026-11-17\nIBAN: NL91ABNA0417164300\nGrand Total: EUR 8,123.45\n"],
+      ["COMMERCIAL INVOICE\nInvoice No: BKPF-0004\nDate: 2026-11-17\nIBAN: DE89370400440532013000\nGrand Total: EUR 8,123.45\n"],
       "inv_bkpf_0004.txt",
       { type: "text/plain" }
     );

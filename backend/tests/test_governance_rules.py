@@ -192,6 +192,27 @@ def test_mus_sample_carries_posting_date_so_batch_vouching_checks_it(api):
     assert "DOC-MISMATCH-DATE" in [m["rule_id"] for m in result["mismatches"]]
 
 
+def test_mus_sample_carries_the_booked_iban_so_batch_vouching_compares_it(api):
+    tc, _, _ = api
+    csv_text = (
+        "doc_number,posting_date,user_id,vendor_or_account,amount,iban\n"
+        "BKPF-0001,2026-11-14,USR_CARTER,VEND-9001,50000.00,NL91 ABNA 0417 1643 00\n"
+    )
+    docs = tc.post(
+        "/api/scanner/audit-sampling", headers=_auth("auditor"), json={"csv_content": csv_text, "sample_size": 1},
+    ).json()["mus_sample"]["selected_docs"]
+
+    def verdict(invoice_iban: str) -> str:
+        invoice = f"Invoice No: BKPF-0001\nDate: 2026-11-14\nIBAN: {invoice_iban}\nGrand Total: EUR 50,000.00\n"
+        return tc.post(
+            "/api/vouching/batch", headers=_auth("auditor"),
+            data={"mus_samples_json": json.dumps(docs)}, files=[("files", ("inv.txt", invoice.encode()))],
+        ).json()["results"][0]["verdict"]
+
+    assert verdict("NL91ABNA0417164300") == "MATCHED"
+    assert verdict("CY17002001280000001200527600") == "MISMATCH"
+
+
 def _listed(tc, expense_id, who):
     rows = tc.get("/api/expenses", headers=_auth(who)).json()
     return next(r for r in rows if r["id"] == expense_id)["approval"]

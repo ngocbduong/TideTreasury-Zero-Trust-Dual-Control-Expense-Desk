@@ -10,11 +10,11 @@ SAMPLE_SOD_CSV = (
 )
 
 SAMPLE_JET_CSV = (
-    "doc_number,posting_date,user_id,vendor_or_account,amount,currency,entry_type,description\n"
-    "BKPF-0001,2026-11-14T22:30:00,USR_CARTER,VEND-9001,50000.00,EUR,MANUAL,urgent override year-end\n"
-    "BKPF-0002,2026-11-16T09:15:00,USR_BENNETT,VEND-SPLIT,3100.00,EUR,MANUAL,Consulting part 1\n"
-    "BKPF-0003,2026-11-16T14:40:00,USR_BENNETT,VEND-SPLIT,2450.00,EUR,MANUAL,Consulting part 2\n"
-    "BKPF-0005,2026-11-17T10:00:00,USR_CLEAN,VEND-1004,8123.45,EUR,AUTO,Regular cloud invoice"
+    "doc_number,posting_date,user_id,vendor_or_account,amount,currency,entry_type,description,iban\n"
+    "BKPF-0001,2026-11-14T22:30:00,USR_CARTER,VEND-9001,50000.00,EUR,MANUAL,urgent override year-end,NL91ABNA0417164300\n"
+    "BKPF-0002,2026-11-16T09:15:00,USR_BENNETT,VEND-SPLIT,3100.00,EUR,MANUAL,Consulting part 1,\n"
+    "BKPF-0003,2026-11-16T14:40:00,USR_BENNETT,VEND-SPLIT,2450.00,EUR,MANUAL,Consulting part 2,\n"
+    "BKPF-0005,2026-11-17T10:00:00,USR_CLEAN,VEND-1004,8123.45,EUR,AUTO,Regular cloud invoice,DE89370400440532013000"
 )
 
 SAMPLE_TB_CSV = (

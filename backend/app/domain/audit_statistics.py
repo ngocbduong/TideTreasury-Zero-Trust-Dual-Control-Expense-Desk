@@ -89,6 +89,7 @@ class MonetaryUnitSampler:
                         "currency": e.currency,
                         "user_id": e.user_id,
                         "vendor_or_account": e.vendor_or_account,
+                        "iban": e.iban,
                         "hit_cumulative_mark": round(target, 2),
                     })
                 target += interval

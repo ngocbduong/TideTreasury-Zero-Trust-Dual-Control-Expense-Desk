@@ -64,7 +64,21 @@ def test_digest_changes_with_each_field_the_approver_reads(tc, change):
     assert _submit(tc).json()["digest_hash"] != _submit(tc, **change).json()["digest_hash"]
 
 
-# 4. SYSADMIN visibility
+# 4. Who sees which requests
+
+
+def test_an_employee_sees_only_own_requests(tc):
+    _submit(tc, iban_or_account="IBAN-OF-ALICE")
+    own = _submit(tc, who="james", invoice_ref="INV-2", iban_or_account="IBAN-OF-JAMES").json()["id"]
+    listed = tc.get("/api/expenses", headers=_auth("james"))
+    assert [e["id"] for e in listed.json()] == [own]
+    assert "IBAN-OF-ALICE" not in listed.text
+
+
+@pytest.mark.parametrize("who", ["ceo", "cfo", "cco", "auditor"])
+def test_the_committee_sees_every_request(tc, who):
+    ids = {_submit(tc).json()["id"], _submit(tc, who="james", invoice_ref="INV-2").json()["id"]}
+    assert {e["id"] for e in tc.get("/api/expenses", headers=_auth(who)).json()} == ids
 
 
 def test_sysadmin_sees_only_own_requests(tc):

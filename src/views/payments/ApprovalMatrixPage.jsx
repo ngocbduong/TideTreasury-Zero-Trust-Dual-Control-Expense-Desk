@@ -96,7 +96,7 @@ export function ApprovalMatrixPage({
       )}
 
       <section className="card page-section">
-        <h3>All requests ({open.length} pending)</h3>
+        <h3>Requests you can see ({open.length} pending)</h3>
         {requests.length === 0 ? (
           <p className="section-note">{loading ? "Loading..." : "No requests to show for this identity. Submit one with AI invoice draft or New request."}</p>
         ) : (

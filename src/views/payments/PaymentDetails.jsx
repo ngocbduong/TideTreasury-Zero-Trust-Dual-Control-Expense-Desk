@@ -49,7 +49,7 @@ export function PaymentDetails({ expense, expenses, currentActor, disabled, onSi
     { label: "Invoice number", value: expense.invoice_ref, mono: true, check: check("invoice_ref") },
     {
       label: "Payment history",
-      value: paidBefore ? `Paid ${paidBefore} time${paidBefore === 1 ? "" : "s"} before on this account` : "No other payment to this account",
+      value: paidBefore ? `Paid ${paidBefore} time${paidBefore === 1 ? "" : "s"} before on this account` : "No other payment to this account in the requests you can see",
     },
     { label: "Purpose", value: expense.purpose || "Not given" },
     { label: "Category", value: `${expense.category}${expense.priority === "EMERGENCY_VIP" ? " · Emergency VIP" : ""}` },

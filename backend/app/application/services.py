@@ -381,10 +381,10 @@ class DisbursementService:
     def list_expenses(self, actor: Actor) -> List[Expense]:
         with self._uow_factory() as uow:
             expenses = uow.expenses_read.list_all()
-        if actor.role == Role.SYSADMIN:
-            # Running the system gives no business need to read other people's payments
-            return [e for e in expenses if e.requester_id == actor.id]
-        return expenses
+        if actor.is_committee:
+            return expenses
+        # Everyone else, SYSADMIN included, has no business need to read other people's payments and accounts
+        return [e for e in expenses if e.requester_id == actor.id]
 
 
 class AuditService:

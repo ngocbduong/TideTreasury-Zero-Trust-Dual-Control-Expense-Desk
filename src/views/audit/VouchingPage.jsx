@@ -1,6 +1,15 @@
 import React from "react";
 import { AuditPage } from "./AuditPage.jsx";
 import { SeverityBadge } from "./SeverityBadge.jsx";
+import { SnipPreview } from "./SnipPreview.jsx";
+
+const FIELD_LABELS = { INVOICE_NO: "Invoice number", DATE: "Date", AMOUNT: "Amount", IBAN: "IBAN" };
+const EXTRACTED_KEYS = { INVOICE_NO: "invoice_number", DATE: "invoice_date", AMOUNT: "total_amount", IBAN: "iban" };
+
+/** Why a field was not compared: one side had no value. */
+function uncheckedReason(report, field) {
+  return report.extracted[EXTRACTED_KEYS[field]] ? "no usable value in the books" : "not found on the invoice";
+}
 
 export function VouchingPage({ audit }) {
   const {
@@ -123,6 +132,7 @@ export function VouchingPage({ audit }) {
                 <span style={{ fontSize: "0.82rem" }}>
                   Matched: <strong style={{ color: "var(--emerald-accent)" }}>{batchVouchingReport.matched_count}</strong> ·
                   Mismatch: <strong style={{ color: "var(--rose-text)" }}>{batchVouchingReport.mismatch_count}</strong> ·
+                  Needs review: <strong style={{ color: "var(--amber-accent)" }}>{batchVouchingReport.needs_review_count}</strong> ·
                   Missing: <strong style={{ color: "var(--amber-accent)" }}>{batchVouchingReport.missing_support_count}</strong>
                 </span>
               </div>
@@ -147,13 +157,21 @@ export function VouchingPage({ audit }) {
                         backgroundColor: vouchingReport?.expected_doc_number === r.expected_doc_number ? "rgba(59, 130, 246, 0.12)" : "transparent",
                       }}
                     >
-                      <td style={{ padding: "6px", fontWeight: 600 }}>{r.expected_doc_number}</td>
+                      <td style={{ padding: "6px", fontWeight: 600 }}>
+                        {/* Keyboard access: the click bubbles to the row's handler */}
+                        <button type="button" className="link-button" aria-pressed={vouchingReport?.expected_doc_number === r.expected_doc_number}>{r.expected_doc_number}</button>
+                      </td>
                       <td style={{ padding: "6px" }}>{r.filename}</td>
                       <td style={{ padding: "6px" }}>
                         {r.extracted.total_amount !== null ? `€${r.extracted.total_amount.toLocaleString()}` : "—"}
                       </td>
                       <td style={{ padding: "6px" }}>{r.snips?.length || 0} boxes</td>
-                      <td style={{ padding: "6px" }}><SeverityBadge level={r.verdict} /></td>
+                      <td style={{ padding: "6px" }}>
+                        <SeverityBadge level={r.verdict} />
+                        {r.unchecked_fields.length > 0 && (
+                          <span className="unchecked-note"> Not checked: {r.unchecked_fields.map((f) => FIELD_LABELS[f]).join(", ")}</span>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -171,59 +189,7 @@ export function VouchingPage({ audit }) {
                     <SeverityBadge level="WARNING" label="Low OCR Confidence (<85%)" />
                   )}
                 </div>
-                {vouchingReport.ocr_engine !== "local-rapidocr-onnx" && (
-                  <p className="section-note">Box positions are approximate: this reader returns text without coordinates.</p>
-                )}
-                <div
-                  style={{
-                    position: "relative",
-                    width: "100%",
-                    minHeight: "230px",
-                    borderRadius: "6px",
-                    border: "1px dashed var(--border-color)",
-                    backgroundColor: "rgba(15, 23, 42, 0.35)",
-                    overflow: "hidden",
-                  }}
-                >
-                  {vouchPreviewUrl ? (
-                    <img src={vouchPreviewUrl} alt="Uploaded Invoice" style={{ width: "100%", display: "block" }} />
-                  ) : (
-                    <pre style={{ margin: 0, padding: "14px", fontSize: "0.78rem", opacity: 0.45, whiteSpace: "pre-wrap" }}>
-                      {vouchingReport.extracted.raw_text_preview || "No document preview available."}
-                    </pre>
-                  )}
-                  {(vouchingReport.snips || []).map((s, idx) => {
-                    const isErr = s.status === "MISMATCH";
-                    const [x, y, w, h] = s.bbox;
-                    return (
-                      <div
-                        key={`${s.field_name}-${idx}`}
-                        title={`${s.field_name}: ${s.value} (${Math.round(s.confidence * 100)}% OCR conf)`}
-                        style={{
-                          position: "absolute",
-                          left: `${x * 100}%`,
-                          top: `${y * 100}%`,
-                          width: `${Math.max(w * 100, 22)}%`,
-                          minHeight: `${Math.max(h * 100, 9)}%`,
-                          border: `2px solid ${isErr ? "#ef4444" : "#10b981"}`,
-                          backgroundColor: isErr ? "rgba(239, 68, 68, 0.22)" : "rgba(16, 185, 129, 0.20)",
-                          borderRadius: "4px",
-                          padding: "1px 5px",
-                          fontSize: "0.68rem",
-                          fontWeight: 700,
-                          color: isErr ? "#fecaca" : "#d1fae5",
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "space-between",
-                          pointerEvents: "none",
-                        }}
-                      >
-                        <span>{s.field_name}: {s.value}</span>
-                        <span style={{ opacity: 0.85 }}>{Math.round(s.confidence * 100)}%</span>
-                      </div>
-                    );
-                  })}
-                </div>
+                <SnipPreview report={vouchingReport} imageUrl={vouchPreviewUrl} />
               </div>
 
               {/* Right: Vouching Verdict & Mismatches */}
@@ -240,9 +206,16 @@ export function VouchingPage({ audit }) {
                   Date <strong>{vouchingReport.extracted.invoice_date || "N/A"}</strong> ·
                   IBAN <strong>{vouchingReport.extracted.iban || "N/A"}</strong>
                 </div>
+                {vouchingReport.unchecked_fields.map((f) => (
+                  <div key={f} className="unchecked-note">
+                    <strong>{FIELD_LABELS[f]} not checked:</strong> {uncheckedReason(vouchingReport, f)}.
+                  </div>
+                ))}
                 {vouchingReport.mismatches.length === 0 ? (
                   <div style={{ color: "var(--emerald-accent)", fontSize: "0.9rem", fontWeight: 600 }}>
-                    All extracted invoice fields match the booked General Ledger record.
+                    {vouchingReport.unchecked_fields.length === 0
+                      ? "All extracted invoice fields match the booked General Ledger record."
+                      : "The compared fields match the booked General Ledger record."}
                   </div>
                 ) : (
                   vouchingReport.mismatches.map((m, idx) => (

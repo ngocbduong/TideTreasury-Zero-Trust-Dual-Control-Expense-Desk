@@ -30,6 +30,7 @@ class JournalEntryRow:
     currency: str
     entry_type: str  # MANUAL or AUTO
     description: str
+    iban: str = ""  # Optional CSV column; invoice vouching compares it
 
 
 @dataclass(frozen=True)
@@ -726,6 +727,7 @@ def parse_journal_entries_csv(csv_text: str) -> List[JournalEntryRow]:
             currency=row.get("currency", "EUR"),
             entry_type=row.get("entry_type", "MANUAL"),
             description=row.get("description", ""),
+            iban=(row.get("iban") or "").strip(),
         )
         for row in rows
         if row.get("amount")

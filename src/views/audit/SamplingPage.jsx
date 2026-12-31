@@ -76,6 +76,7 @@ export function SamplingPage({ audit, onNavigate }) {
                             docNumber: d.doc_number,
                             amount: String(d.amount),
                             date: d.posting_date.slice(0, 10),
+                            iban: d.iban,
                           }));
                           onNavigate("audit_vouching");
                         }}

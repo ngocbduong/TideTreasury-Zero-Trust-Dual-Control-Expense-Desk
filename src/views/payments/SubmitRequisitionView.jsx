@@ -68,8 +68,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
       <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "1.25rem" }}>
         <div className="form-grid">
           <div className="form-group">
-            <label className="form-label">Beneficiary / Payee Organization</label>
+            <label className="form-label" htmlFor="form-payee">Beneficiary / Payee Organization</label>
             <input
+              id="form-payee"
               type="text"
               className="form-input"
               placeholder="e.g. Oracle Cloud Services Ltd."
@@ -81,8 +82,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
           </div>
 
           <div className="form-group">
-            <label className="form-label">Disbursement Amount ($ USD)</label>
+            <label className="form-label" htmlFor="form-amount">Disbursement Amount ($ USD)</label>
             <input
+              id="form-amount"
               type="number"
               className="form-input"
               placeholder="e.g. 75000"
@@ -95,8 +97,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
           </div>
 
           <div className="form-group">
-            <label className="form-label">Expense Category</label>
+            <label className="form-label" htmlFor="form-category">Expense Category</label>
             <select
+              id="form-category"
               className="form-select"
               value={formCategory}
               onChange={(e) => setFormCategory(e.target.value)}
@@ -112,8 +115,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
           </div>
 
           <div className="form-group">
-            <label className="form-label">Disbursement Protocol / Priority</label>
+            <label className="form-label" htmlFor="form-priority">Disbursement Protocol / Priority</label>
             <select
+              id="form-priority"
               className="form-select"
               value={formPriority}
               onChange={(e) => setFormPriority(e.target.value)}
@@ -139,8 +143,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
           </div>
 
           <div className="form-group">
-            <label className="form-label">Invoice / Contract Reference</label>
+            <label className="form-label" htmlFor="form-invoice">Invoice / Contract Reference</label>
             <input
+              id="form-invoice"
               type="text"
               className="form-input"
               placeholder="e.g. INV-2026-AP-9901"
@@ -152,8 +157,9 @@ export function SubmitRequisitionView({ onSubmit, onCancel, onPreviewQuorum, bus
           </div>
 
           <div className="form-group full-width">
-            <label className="form-label">Business Purpose & Justification</label>
+            <label className="form-label" htmlFor="form-purpose">Business Purpose & Justification</label>
             <textarea
+              id="form-purpose"
               className="form-textarea"
               rows="3"
               placeholder="Detail the operational necessity for this fund release..."

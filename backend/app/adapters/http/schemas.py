@@ -69,8 +69,10 @@ class ConfirmDraftRequest(BaseModel):
     reviewed_fields: List[str] = Field(default_factory=list, max_length=10)
 
 
-# ECDSA P-256 as Web Crypto returns it: r and s, 32 bytes each
-SignatureHex = Annotated[str, StringConstraints(pattern="^[0-9a-f]{128}$")]
+# ECDSA P-384 as Web Crypto returns it (96 bytes), followed by ML-DSA-65 (3309 bytes)
+SignatureHex = Annotated[str, StringConstraints(pattern="^[0-9a-f]+$", min_length=6810, max_length=6810)]
+# ECDSA P-256, from an older version
+OutdatedSignatureHex = Annotated[str, StringConstraints(pattern="^[0-9a-f]{128}$")]
 
 
 class SignExpenseRequest(BaseModel):
@@ -81,8 +83,10 @@ class SignExpenseRequest(BaseModel):
 
 
 class EnrolKeyRequest(BaseModel):
-    public_key: str = Field(..., min_length=80, max_length=400)
+    public_key: str = Field(..., min_length=80, max_length=3000)
     proof: SignatureHex
+    # Made with the person's P-256 key when the new key replaces it
+    replacement: Optional[OutdatedSignatureHex] = None
 
 
 class RevokeKeyRequest(BaseModel):

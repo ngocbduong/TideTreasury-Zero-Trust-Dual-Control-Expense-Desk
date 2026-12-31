@@ -18,7 +18,7 @@ flowchart TD
 
     ERP["Enterprise ERP / SAP Exports<br/>(Trial Balance, BKPF/BSEG, USR02, .csv / .xlsx)"]
     DOCS["Supporting Audit Evidence<br/>(Invoices, Receipts: .png / .jpg / .pdf / .txt)"]
-    KEY["Approver's browser<br/>(Holds the private ECDSA key)"]
+    KEY["Approver's browser<br/>(Holds the private keys)"]
 
     REQ -->|"Submits disbursement + Idempotency-Key"| SYS
     CFO -->|"Approves via 2-of-4 / 3-of-4 Quorum"| SYS

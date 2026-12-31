@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { localKey, revokeKey } from "../../services/signing.js";
+import { ensureKey, localKey, revokeKey } from "../../services/signing.js";
 import { treasuryApi } from "../../services/treasuryApi.js";
 
 export function SigningKeys({ currentActor, canRevoke, notify }) {
@@ -11,7 +11,8 @@ export function SigningKeys({ currentActor, canRevoke, notify }) {
     const next = await treasuryApi.listSigningKeys(currentActor.id);
     const local = await Promise.all(next.map((k) => localKey(k.actor_id)));
     setKeys(next);
-    setHeld(new Set(local.filter(Boolean).map((k) => k.id)));
+    // A key that is being replaced still counts as held
+    setHeld(new Set(local.filter(Boolean).flatMap((k) => [k.id, k.previous?.id])));
   }
 
   useEffect(() => {
@@ -28,12 +29,22 @@ export function SigningKeys({ currentActor, canRevoke, notify }) {
     }
   }
 
+  async function replaceOwn() {
+    try {
+      await ensureKey(currentActor);
+      notify("success", "Your key was replaced. Sign your open requests again.");
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <section className="card page-section">
       <h3>Signing keys</h3>
       <p className="section-note">
-        ECDSA P-256. Each approver&apos;s private key is created in their browser at the first signature and cannot be
-        exported. The server only has the public keys below. Replacing a key needs another committee member, who signs for it with their own key.
+        ECDSA P-384 together with ML-DSA-65 (post-quantum): both signatures must be valid. Each approver&apos;s private keys are
+        created in their browser at the first signature and cannot be exported. The server only has the public keys below. Replacing a key needs another committee member, who signs for it with their own key.
       </p>
       {error && <div className="result-box blocked" role="alert">{error}</div>}
       {keys.length === 0 ? (
@@ -56,6 +67,8 @@ export function SigningKeys({ currentActor, canRevoke, notify }) {
                       `Revoked by ${k.revoked_by}`
                     ) : canRevoke && k.actor_id !== currentActor.id ? (
                       <button className="btn btn-secondary" onClick={() => revoke(k)}>Revoke</button>
+                    ) : k.actor_id === currentActor.id && !k.public_key.includes(".") ? (
+                      <button className="btn btn-secondary" onClick={replaceOwn}>Replace P-256 key</button>
                     ) : (
                       "Active"
                     )}

@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { CheckCircleIcon, XCircleIcon } from "../../icons.jsx";
-import { ALGORITHM, verifyPayment } from "../../services/signing.js";
+import { verifyPayment } from "../../services/signing.js";
 import { treasuryApi } from "../../services/treasuryApi.js";
 
 function Result({ ok, yes, no }) {
@@ -43,13 +43,13 @@ export function SignatureEvidence({ expense, actorId }) {
           <React.Fragment key={sig.signer_id}>
             <dt>{sig.signer_name} ({sig.signer_role}) · {sig.algorithm} · key {sig.key_id}</dt>
             <dd>
-              {sig.signature_hex}
+              {sig.signature_hex.length > 200 ? `${sig.signature_hex.slice(0, 200)}… (${sig.signature_hex.length / 2} bytes)` : sig.signature_hex}
               {sig.log_seq && <span> · signed after checking the audit log up to entry {sig.log_seq}</span>}
               {check && (
                 <Result
                   ok={check.signatures[i]}
                   yes="Valid signature for this payment"
-                  no={sig.algorithm === ALGORITHM ? "Not a valid signature" : "Simulated by an earlier version, cannot be checked"}
+                  no={sig.algorithm === "SIMULATED" ? "Simulated by an earlier version, cannot be checked" : "Not a valid signature"}
                 />
               )}
             </dd>

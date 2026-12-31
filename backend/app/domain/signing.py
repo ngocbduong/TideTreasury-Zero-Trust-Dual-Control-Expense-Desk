@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Optional
 
-ALGORITHM = "ECDSA-P256-SHA256"
+# Both signatures must be valid. P-384 is well tested, and ML-DSA-65 is meant to withstand quantum computers
+ALGORITHM = "ECDSA-P384-SHA384+ML-DSA-65"
 
 
 @dataclass(frozen=True)
@@ -18,14 +19,20 @@ class SigningKey:
     id: str
     actor_id: str
     actor_name: str
-    public_key: str  # base64 SPKI
+    public_key: str  # base64 SPKI of the P-384 key, a dot, base64 SPKI of the ML-DSA-65 key
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     revoked_at: Optional[str] = None
     revoked_by: Optional[str] = None
 
+    @property
+    def is_outdated(self) -> bool:
+        """A single P-256 key of an older version. It may only introduce its owner's new key."""
+        return "." not in self.public_key
+
 
 def key_id_for(public_key: str) -> str:
-    return "P256-" + hashlib.sha256(base64.b64decode(public_key)).hexdigest()[:32]
+    parts = [base64.b64decode(part) for part in public_key.split(".")]
+    return ("PQ-" if len(parts) > 1 else "P256-") + hashlib.sha256(b"".join(parts)).hexdigest()[:32]
 
 
 def approval_message(
@@ -47,6 +54,11 @@ def approval_message(
 def revocation_message(key_id: str, revoker_id: str) -> bytes:
     """Signed by the person who revokes. Without it, two stolen logins could replace each other's keys."""
     return f"TideTreasury key revocation v1\n{key_id}\n{revoker_id}".encode()
+
+
+def replacement_message(old_key_id: str, new_key_id: str) -> bytes:
+    """Signed with an outdated key, to pass its owner's place on to a new one."""
+    return f"TideTreasury key replacement v1\n{old_key_id}\n{new_key_id}".encode()
 
 
 def enrolment_message(actor_id: str, public_key: str) -> bytes:

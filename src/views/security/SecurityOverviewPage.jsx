@@ -37,7 +37,7 @@ export function SecurityOverviewPage({ health, ledger, currentActor, canRevoke, 
           label="Signature check"
           value={!health ? "—" : signingUp ? "Available" : "Halted"}
           tone={!health ? "neutral" : signingUp ? "good" : "bad"}
-          note="ECDSA P-256. If it fails, payments stop instead of passing unsigned"
+          note="ECDSA P-384 and ML-DSA-65. If it fails, payments stop instead of passing unsigned"
         />
         <StatusTile
           label="Refused signatures"

@@ -7,13 +7,12 @@ import io
 import sqlite3
 
 import pytest
-from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
 from app.adapters.http import examples
 from app.domain.signing import revocation_message
 from app.main import create_app
-from signing import KEYS, auth, enrol, raw_signature, revoke, sign
+from signing import KEYS, BrowserKey, auth, enrol, revoke, sign
 
 IBAN = "DE89370400440532013000"
 EVIL = "GB33BUKB20201555555555"
@@ -64,7 +63,7 @@ def _actions(tc):
 def test_two_stolen_logins_cannot_replace_each_others_keys(tc):
     exp = _submit(tc, amount=50_000).json()["id"]
     cfo, cco = (enrol(tc, who).json()["id"] for who in ("cfo", "cco"))
-    thief = ec.generate_private_key(ec.SECP256R1())
+    thief = BrowserKey()
     assert _code(tc.post(f"/api/signing-keys/{cfo}/revoke", headers=auth("cco"))) == (403, "SIGNATURE_REQUIRED")
     assert _code(revoke(tc, cfo, "cco", key=thief)) == (403, "SIGNATURE_INVALID")
     assert _code(revoke(tc, cco, "cfo", key=thief)) == (403, "SIGNATURE_INVALID")
@@ -75,7 +74,7 @@ def test_two_stolen_logins_cannot_replace_each_others_keys(tc):
 
 def test_a_revocation_signature_is_good_for_one_key_only(tc):
     cfo, _ = (enrol(tc, who).json()["id"] for who in ("cfo", "cco"))
-    other = raw_signature(KEYS["cco"], revocation_message("P256-other", "approver-cco"))
+    other = KEYS["cco"].sign(revocation_message("P256-other", "approver-cco"))
     resp = tc.post(f"/api/signing-keys/{cfo}/revoke", headers=auth("cco"), json={"signature": other})
     assert _code(resp) == (403, "SIGNATURE_INVALID")
 

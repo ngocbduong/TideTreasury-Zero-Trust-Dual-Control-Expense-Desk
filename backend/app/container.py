@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import threading
 from pathlib import Path
@@ -10,16 +11,18 @@ from typing import Optional
 from app.adapters.demo_identity import LocalIdentityVerifier
 from app.adapters.einvoice_xml import XmlEInvoiceReader
 from app.adapters.exporters import CsvEvidenceExporter, JsonEvidenceExporter
+from app.adapters.ledger_anchor import AnchorFile
 from app.adapters.ocr_adapter import LocalOcrAdapter
 from app.adapters.ollama_llm import OllamaLlm
 from app.adapters.rule_based_llm import RuleBasedLlm
 from app.adapters.signatures import EcdsaSignatureVerifier
-from app.adapters.sqlite_uow import SQLiteUnitOfWork, init_database
+from app.adapters.sqlite_uow import SQLiteUnitOfWork, default_anchor_path, init_database
 from app.adapters.tidecloak_identity import TideCloakIdentityVerifier
 from app.application.agent_intake import AgentIntakeService
 from app.application.cycle_audit_svc import CycleAuditService
 from app.application.pipeline import ApprovalPipeline
 from app.application.planning_svc import PlanningService
+from app.application.refusals import RefusalLog
 from app.application.scanner_svc import ErpScannerService
 from app.application.services import AuditService, DisbursementService
 from app.application.signing_keys import SigningKeyService
@@ -82,7 +85,10 @@ class AppContainer:
         self.identity = identity_from_environment()
         self.verifier = EcdsaSignatureVerifier()
         documents = LocalOcrAdapter()
-        self.uow_factory = lambda: SQLiteUnitOfWork(self.db_path)
+        self.anchor = AnchorFile(os.environ.get("LEDGER_ANCHOR") or default_anchor_path(self.db_path))
+        self.uow_factory = lambda: SQLiteUnitOfWork(self.db_path, self.anchor)
+        self._start_anchor()
+        refusals = RefusalLog()
 
         self.disbursement_svc = DisbursementService(
             uow_factory=self.uow_factory,
@@ -90,10 +96,12 @@ class AppContainer:
             fraud_engine=FraudScreeningEngine(),
             approval_pipeline=ApprovalPipeline(),
             config=self.config,
+            refusals=refusals,
         )
-        self.signing_key_svc = SigningKeyService(self.uow_factory, self.verifier)
+        self.signing_key_svc = SigningKeyService(self.uow_factory, self.verifier, refusals)
         self.audit_svc = AuditService(
             uow_factory=self.uow_factory,
+            verifier=self.verifier,
             exporters={
                 "json": JsonEvidenceExporter(),
                 "csv": CsvEvidenceExporter(),
@@ -111,3 +119,24 @@ class AppContainer:
             config=self.config,
             llm=llm,
         )
+
+    def _start_anchor(self) -> None:
+        """A database without an anchor file is new, comes from an older version, or lost the file. Only the log
+        can tell these apart later, so it gets an entry unless it is empty."""
+        if self.anchor.exists():
+            return
+        self.anchor.create()
+        with self.uow_factory() as uow:
+            entries = uow.audit_ledger.list_all()
+            if not entries:
+                return
+            uow.audit_ledger.append(
+                actor_id="system",
+                actor_name="System",
+                action="LEDGER_ANCHOR_CREATED",
+                expense_id=None,
+                details=f"No anchor file was found, so deleted entries before this one cannot be noticed. The log had {len(entries)} entries.",
+                verified=False,
+            )
+            uow.commit()
+        logging.getLogger("uvicorn.error").warning("New anchor file %s for a log with %d entries.", self.anchor.path, len(entries))

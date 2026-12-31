@@ -44,6 +44,7 @@ export function SignatureEvidence({ expense, actorId }) {
             <dt>{sig.signer_name} ({sig.signer_role}) · {sig.algorithm} · key {sig.key_id}</dt>
             <dd>
               {sig.signature_hex}
+              {sig.log_seq && <span> · signed after checking the audit log up to entry {sig.log_seq}</span>}
               {check && (
                 <Result
                   ok={check.signatures[i]}

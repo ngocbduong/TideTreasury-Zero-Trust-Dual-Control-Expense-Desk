@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { localKey } from "../../services/signing.js";
+import { localKey, revokeKey } from "../../services/signing.js";
 import { treasuryApi } from "../../services/treasuryApi.js";
 
 export function SigningKeys({ currentActor, canRevoke, notify }) {
@@ -20,8 +20,8 @@ export function SigningKeys({ currentActor, canRevoke, notify }) {
 
   async function revoke(key) {
     try {
-      await treasuryApi.revokeSigningKey(key.id, currentActor.id);
-      notify("success", `${key.actor_name}'s key was revoked. A new one is created at their next signature.`);
+      await revokeKey(key.id, currentActor);
+      notify("success", `${key.actor_name}'s key was revoked. Its signatures on unpaid requests no longer count. A new key is created at their next signature.`);
       await load();
     } catch (err) {
       setError(err.message);
@@ -33,7 +33,7 @@ export function SigningKeys({ currentActor, canRevoke, notify }) {
       <h3>Signing keys</h3>
       <p className="section-note">
         ECDSA P-256. Each approver&apos;s private key is created in their browser at the first signature and cannot be
-        exported. The server only has the public keys below. Replacing a key needs another committee member.
+        exported. The server only has the public keys below. Replacing a key needs another committee member, who signs for it with their own key.
       </p>
       {error && <div className="result-box blocked" role="alert">{error}</div>}
       {keys.length === 0 ? (

@@ -10,11 +10,14 @@ from typing import Dict
 from app.domain.agent import EvidenceStatus
 
 _ACCOUNT_CHANGED = f"AI-DRAFT-IBAN_OR_ACCOUNT-{EvidenceStatus.ACCOUNT_CHANGED.value}"
+_OTHER_ACCOUNT = "Earlier payments to this payee used another account. Call the payee on a known number."
 
 _SHORT = {
     "FRAUD-DUP-INVOICE": "This invoice number was used before. An approver will check it.",
     "FRAUD-SPLIT-TX": "Several recent payments go to this account. An approver will check them.",
-    _ACCOUNT_CHANGED: "Earlier payments to this payee used another account. Call the payee on a known number.",
+    "FRAUD-ACCOUNT-CHANGED": _OTHER_ACCOUNT,
+    "FRAUD-ACCOUNT-MONTH": "Many small payments go to this account. An approver will check them.",
+    _ACCOUNT_CHANGED: _OTHER_ACCOUNT,
 }
 # Built from the employee's own request, invoice and behaviour only
 _OWN_DATA = ("FRAUD-REQUESTER-CUMULATIVE", "FRAUD-OFF-HOURS-URGENT", "AI-DRAFT-")

@@ -4,13 +4,17 @@ from __future__ import annotations
 
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import Callable, List, NoReturn
+from typing import Callable, List, NoReturn, Optional
 
+from app.application.refusals import RefusalLog
 from app.application.services import GovernanceViolationError
-from app.domain.models import Actor
-from app.domain.signing import SigningKey, enrolment_message, key_id_for
+from app.domain.ledger import key_is_logged
+from app.domain.models import Actor, ExpenseStatus
+from app.domain.signing import SigningKey, enrolment_message, key_id_for, revocation_message
 from app.ports.repositories import UnitOfWork
 from app.ports.services import InvalidPublicKeyError, SignatureVerifierPort
+
+_WAITING = {ExpenseStatus.PENDING_REVIEW, ExpenseStatus.FLAGGED_FOR_COMPLIANCE}
 
 
 class SigningKeyNotFoundError(LookupError):
@@ -18,8 +22,9 @@ class SigningKeyNotFoundError(LookupError):
 
 
 class SigningKeyService:
-    def __init__(self, uow_factory: Callable[[], UnitOfWork], verifier: SignatureVerifierPort) -> None:
+    def __init__(self, uow_factory: Callable[[], UnitOfWork], verifier: SignatureVerifierPort, refusals: RefusalLog) -> None:
         self._uow_factory = uow_factory
+        self._refusals = refusals
         self._verifier = verifier
 
     def list_keys(self) -> List[SigningKey]:
@@ -59,14 +64,22 @@ class SigningKeyService:
             uow.commit()
             return key
 
-    def revoke(self, key_id: str, actor: Actor) -> SigningKey:
-        """Signatures made before the revocation stay valid."""
+    def revoke(self, key_id: str, actor: Actor, signature: Optional[str]) -> SigningKey:
+        """Its signatures on unpaid requests are removed: whoever took the key may have made them."""
         with self._uow_factory() as uow:
             key = next((k for k in uow.signing_keys.list_all() if k.id == key_id and k.revoked_at is None), None)
             if key is None:
                 raise SigningKeyNotFoundError(f"No active key {key_id}.")
             if not actor.is_committee or actor.id == key.actor_id:
                 self._refuse(uow, actor, "KEY_REVOCATION_DENIED", "Another committee member must revoke this key.")
+            # Replacing a key must be as hard as signing with one, or thieves would replace it
+            own = uow.signing_keys.active_for(actor.id)
+            if own is None or not signature:
+                self._refuse(uow, actor, "SIGNATURE_REQUIRED", f"{actor.name} must sign the revocation with a registered key.")
+            if not key_is_logged(own, uow.audit_ledger.list_all()):
+                self._refuse(uow, actor, "RECORD_CHANGED", f"The signing key of {actor.name} is not the one in the audit log.")
+            if not self._verifier.verify(own.public_key, revocation_message(key.id, actor.id), signature):
+                self._refuse(uow, actor, "SIGNATURE_INVALID", f"This revocation was not signed with the key of {actor.name}.")
             revoked = replace(key, revoked_at=datetime.now(timezone.utc).isoformat(), revoked_by=actor.name)
             uow.signing_keys.mark_revoked(revoked)
             uow.audit_ledger.append(
@@ -75,15 +88,30 @@ class SigningKeyService:
                 action="SIGNING_KEY_REVOKED",
                 expense_id=None,
                 details=f"{actor.name} revoked signing key {key.id} of {key.actor_name}.",
-                metadata={"key_id": key.id},
+                metadata={"key_id": key.id, "signed_with": own.id, "signature": signature},
             )
+            self._withdraw_signatures(uow, key, actor)
             uow.commit()
             return revoked
 
     @staticmethod
-    def _refuse(uow: UnitOfWork, actor: Actor, code: str, reason: str) -> NoReturn:
-        uow.audit_ledger.append(
-            actor_id=actor.id, actor_name=actor.name, action=f"BLOCKED_{code}", expense_id=None, details=reason, verified=False
-        )
-        uow.commit()
+    def _withdraw_signatures(uow: UnitOfWork, key: SigningKey, actor: Actor) -> None:
+        for expense in uow.expenses_read.list_all():
+            kept = [s for s in expense.signatures if s.key_id != key.id]
+            if expense.status not in _WAITING or len(kept) == len(expense.signatures):
+                continue
+            expense.signatures = kept
+            expense.version += 1
+            uow.expenses_write.save(expense)
+            uow.audit_ledger.append(
+                actor_id=actor.id,
+                actor_name=actor.name,
+                action="SIGNATURE_WITHDRAWN",
+                expense_id=expense.id,
+                details=f"The signature of {key.actor_name} on {expense.id} no longer counts: the key was revoked.",
+                metadata={"revoked_key_id": key.id},
+            )
+
+    def _refuse(self, uow: UnitOfWork, actor: Actor, code: str, reason: str) -> NoReturn:
+        self._refusals.record(uow, actor, code, reason)
         raise GovernanceViolationError(code, reason, "ITGC-UAM")

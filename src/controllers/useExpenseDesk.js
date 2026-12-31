@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import actors from "../models/actors.json";
 import demoExpenses from "../models/demoExpenses.json";
 import { treasuryApi } from "../services/treasuryApi.js";
+import { checkLog, forgetLog } from "../services/auditLog.js";
 import { signPayment } from "../services/signing.js";
 import { runExploitScenario } from "./exploitScenarios.js";
 
@@ -26,7 +27,7 @@ function toRequest({ payee, iban, amount, category, priority, invoiceRef, purpos
 
 function summarize(expenses) {
   const totalUsd = (items) => items.reduce((sum, e) => sum + (e.approval.amount_usd ?? 0), 0);
-  const disbursed = expenses.filter((e) => e.status === "DISBURSED");
+  const disbursed = expenses.filter((e) => e.status === "DISBURSED" && !e.log_problem);
   const pending = expenses.filter((e) => isOpen(e));
   return {
     totalDisbursed: totalUsd(disbursed),
@@ -45,6 +46,7 @@ export function useExpenseDesk(signedInId) {
   const [expenses, setExpenses] = useState([]);
   const [ledger, setLedger] = useState(null);
   const [integrity, setIntegrity] = useState(null);
+  const [seenLog, setSeenLog] = useState(null);
   const [health, setHealth] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -60,17 +62,19 @@ export function useExpenseDesk(signedInId) {
     const seq = ++requestSeq.current;
     setLoading(true);
     try {
-      const [nextHealth, nextExpenses, nextLedger, nextIntegrity] = await Promise.all([
+      const [nextHealth, nextExpenses, nextLedger, nextIntegrity, nextSeenLog] = await Promise.all([
         treasuryApi.health(),
         treasuryApi.listExpenses(currentActorId),
         isCommittee ? treasuryApi.listLedger(currentActorId) : null,
         isCommittee ? treasuryApi.verifyLedger(currentActorId) : null,
+        isCommittee ? checkLog(currentActorId) : null,
       ]);
       if (seq !== requestSeq.current) return; // a newer refresh (e.g. another identity) took over
       setHealth(nextHealth);
       setExpenses(nextExpenses);
       setLedger(nextLedger);
       setIntegrity(nextIntegrity);
+      setSeenLog(nextSeenLog);
       setLoadError(null);
     } catch (err) {
       if (seq !== requestSeq.current) return;
@@ -158,6 +162,12 @@ export function useExpenseDesk(signedInId) {
       setExploitResults((prev) => ({ ...prev, [key]: result }));
     });
 
+  const acceptNewLog = () =>
+    perform(async () => {
+      await forgetLog();
+      notify("success", "This browser will remember the audit log from now on.");
+    });
+
   const exportEvidence = (fmt) => treasuryApi.downloadEvidence(fmt, currentActorId).catch((err) => notify("error", err.message));
 
   const previewQuorum = useCallback(
@@ -173,6 +183,7 @@ export function useExpenseDesk(signedInId) {
     expenses,
     ledger,
     integrity,
+    seenLog,
     health,
     isCommittee,
     loading,
@@ -185,6 +196,6 @@ export function useExpenseDesk(signedInId) {
     notification,
     exploitResults,
     metrics: summarize(expenses),
-    actions: { refresh, openRoute, createExpense, signExpense, rejectExpense, loadDemoExpenses, notify, runExploit, exportEvidence, previewQuorum },
+    actions: { refresh, openRoute, createExpense, signExpense, rejectExpense, loadDemoExpenses, notify, runExploit, acceptNewLog, exportEvidence, previewQuorum },
   };
 }

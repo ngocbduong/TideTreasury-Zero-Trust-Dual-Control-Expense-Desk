@@ -50,7 +50,7 @@ function ExpenseCard({ expense, committee, currentActor, disabled, onOpenRoute, 
   const { approval } = expense;
   const isClosed = CLOSED_STATUSES.has(expense.status);
   const tier = tierFor(approval.required_quorum);
-  const badge = STATUS_BADGES[expense.status];
+  const badge = expense.log_problem ? { className: "badge-blocked", label: "Does not match the audit log" } : STATUS_BADGES[expense.status];
 
   return (
     <article className="expense-card">
@@ -84,6 +84,13 @@ function ExpenseCard({ expense, committee, currentActor, disabled, onOpenRoute, 
             Verify this request through a second channel. A phone call or voice message from an executive
             is not an approval: CFO, CCO/Auditor and CEO must each sign.
           </span>
+        </div>
+      )}
+
+      {expense.log_problem && (
+        <div className="result-box blocked" role="alert">
+          <ShieldAlertIcon className="w-4 h-4" />
+          <span>{expense.log_problem} Do not rely on what this card says.</span>
         </div>
       )}
 

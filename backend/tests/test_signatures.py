@@ -10,11 +10,11 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi.testclient import TestClient
 
-from app.domain.ledger import compute_expense_digest
+from app.domain.ledger import GENESIS_HASH, compute_entry_hash, compute_expense_digest
 from app.domain.models import Expense, Priority
 from app.domain.signing import approval_message
 from app.main import create_app
-from signing import KEYS, auth, enrol, public_key, raw_signature, sign
+from signing import KEYS, auth, enrol, newest_entry, public_key, raw_signature, revoke, sign
 
 
 @pytest.fixture()
@@ -55,12 +55,16 @@ def test_a_signature_is_bound_to_one_payment_one_person_and_one_role(tc):
     first, second = _submit(tc, ref="S-1"), _submit(tc, ref="S-2")
     enrol(tc, "cfo")
     digests = {e["id"]: e["digest_hash"] for e in tc.get("/api/expenses", headers=auth("cfo")).json()}
+    seen = newest_entry(tc)
+    earlier = {"log_seq": 1, "log_hash": "v2:" + "0" * 64}
     for message in (
-        approval_message(first, digests[first], "approver-cfo", "CFO"),
-        approval_message(second, digests[second], "approver-cco", "CFO"),
-        approval_message(second, digests[second], "approver-cfo", "CEO"),
+        approval_message(first, digests[first], "approver-cfo", "CFO", **seen),
+        approval_message(second, digests[second], "approver-cco", "CFO", **seen),
+        approval_message(second, digests[second], "approver-cfo", "CEO", **seen),
+        approval_message(second, digests[second], "approver-cfo", "CFO", **earlier),
+        approval_message(second, digests[second], "approver-cfo", "CFO"),  # as signed by an older version
     ):
-        body = {"signature": raw_signature(KEYS["cfo"], message)}
+        body = {"signature": raw_signature(KEYS["cfo"], message), **seen}
         assert _code(tc.post(f"/api/expenses/{second}/sign", headers=auth("cfo"), json=body)) == (403, "SIGNATURE_INVALID")
 
 
@@ -98,11 +102,11 @@ def test_only_another_committee_member_revokes_a_key_and_it_never_returns(tc):
     key_id = enrol(tc, "cfo").json()["id"]
     for who in ("cfo", "alice", "rogue"):
         assert _code(tc.post(f"/api/signing-keys/{key_id}/revoke", headers=auth(who))) == (403, "KEY_REVOCATION_DENIED")
-    assert tc.post(f"/api/signing-keys/{key_id}/revoke", headers=auth("cco")).status_code == 200
+    assert revoke(tc, key_id, "cco").status_code == 200
     assert _code(enrol(tc, "cfo")) == (403, "KEY_REUSED")
     assert enrol(tc, "cfo", key=ec.generate_private_key(ec.SECP256R1())).status_code == 201
-    # What was signed before the revocation still counts
-    assert sign(tc, exp, "cco").json()["status"] == "DISBURSED"
+    # What the revoked key signed no longer counts while the payment is open
+    assert sign(tc, exp, "cco").json()["status"] == "PENDING_REVIEW"
 
 
 def test_enrolment_needs_a_committee_member_a_valid_key_and_proof(tc):
@@ -126,6 +130,8 @@ def test_browser_and_server_share_the_same_bytes():
         expense = Expense(**{**e, "priority": Priority(e["priority"])}, requester_name="", digest_hash="", required_quorum=1)
         assert compute_expense_digest(expense) == v["digest"]
         assert approval_message(e["id"], v["digest"], "approver-cfo", "CFO").decode() == v["message"]
+        seen = approval_message(e["id"], v["digest"], "approver-cfo", "CFO", v["log_seq"], v["log_hash"])
+        assert seen.decode() == v["message_v2"]
 
 
 def test_ledger_payloads_hash_to_the_stored_chain(tc):
@@ -137,3 +143,60 @@ def test_ledger_payloads_hash_to_the_stored_chain(tc):
     assert len(rows) == 3
     for row in rows:
         assert row["entry_hash"] == "v2:" + hashlib.sha256(row["payload"].encode()).hexdigest()
+
+
+def _rewrite_log(db, keep):
+    """A database administrator deletes entries, builds a new valid chain and also adjusts the anchor file."""
+    with sqlite3.connect(db) as conn:
+        conn.row_factory = sqlite3.Row
+        conn.execute("DROP TRIGGER trg_audit_ledger_no_delete")
+        rows = [dict(r) for r in conn.execute("SELECT * FROM audit_ledger ORDER BY seq_id") if keep(r)]
+        conn.execute("DELETE FROM audit_ledger")
+        prev = GENESIS_HASH
+        for seq, row in enumerate(rows, start=1):
+            row.update(seq_id=seq, prev_hash=prev)
+            prev = compute_entry_hash(
+                metadata=json.loads(row["metadata_json"]), verified=bool(row["verified"]),
+                **{k: row[k] for k in ("seq_id", "timestamp", "actor_id", "actor_name", "action", "expense_id", "details", "prev_hash")},
+            )
+            row["entry_hash"] = prev
+            conn.execute(f"INSERT INTO audit_ledger ({','.join(row)}) VALUES ({','.join('?' * len(row))})", list(row.values()))
+    db.with_name(db.name + ".anchor").write_bytes(f"\n{len(rows)} {prev}\n".encode())
+
+
+def test_a_rewritten_log_and_anchor_contradict_what_the_approvers_signed(tc, db):
+    paid = _submit(tc, amount=100, ref="P-1")
+    assert sign(tc, paid, "cfo").json()["status"] == "DISBURSED"
+    later = _submit(tc, ref="P-2")
+    assert sign(tc, later, "cfo").status_code == 200
+    # The first payment disappears from the log, so that it can be paid again
+    _rewrite_log(db, lambda row: row["action"] != "QUORUM_REACHED_DISBURSED")
+    _edit(db, "UPDATE expenses SET status = 'PENDING_REVIEW', signatures_json = '[]', release_token = NULL WHERE id = ?", paid)
+    assert _code(sign(tc, paid, "cfo")) == (403, "RECORD_CHANGED")
+    report = tc.get("/api/audit/verify", headers=auth("auditor")).json()
+    assert not report["valid"] and "Marcus Vance saw when signing" in report["reason"]
+
+    # Adjusting what the approver is said to have seen breaks the signature
+    seen = newest_entry(tc)
+    with sqlite3.connect(db) as conn:
+        [stored] = json.loads(conn.execute("SELECT signatures_json FROM expenses WHERE id = ?", (later,)).fetchone()[0])
+    _edit(db, "UPDATE expenses SET signatures_json = ? WHERE id = ?", json.dumps([{**stored, **seen}]), later)
+    report = tc.get("/api/audit/verify", headers=auth("auditor")).json()
+    assert not report["valid"] and "does not verify" in report["reason"]
+
+
+def test_a_browser_that_saw_another_log_cannot_sign(tc, db):
+    exp = _submit(tc)
+    seen = newest_entry(tc)
+    _submit(tc, ref="S-2")
+    assert sign(tc, exp, "cfo", seen=seen).status_code == 200  # others may write in the meantime
+    for other in ({**seen, "log_seq": 99}, {**seen, "log_hash": "v2:" + "0" * 64}):
+        assert _code(sign(tc, exp, "cco", seen=other)) == (403, "RECORD_CHANGED")
+
+
+def test_a_browser_can_read_the_log_from_where_it_stopped(tc):
+    for i in range(4):
+        _submit(tc, ref=f"S-{i}")
+    since = [json.loads(p["payload"])["seq_id"] for p in tc.get("/api/audit/payloads?since=3", headers=auth("cfo")).json()]
+    assert since == [3, 4]
+    assert tc.get("/api/audit/payloads?since=5", headers=auth("cfo")).json() == []

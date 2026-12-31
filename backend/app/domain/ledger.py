@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
-from typing import Any, Dict, Optional, Sequence
+from dataclasses import dataclass, replace
+from typing import Any, Dict, List, Optional, Sequence
 
-from .models import AuditEntry, Expense
+from .models import AuditEntry, Expense, ExpenseStatus
+from .signing import SigningKey
 
 GENESIS_HASH = "GENESIS_BLOCK_TIDETREASURY_V2"
 # v2 hashes also cover actor_name and verified; unprefixed hashes are entries written before that.
@@ -93,6 +94,74 @@ def _payload(
     return json.dumps(fields, sort_keys=True, separators=(",", ":"))
 
 
+def approval_terms(expense: Expense) -> Dict[str, Any]:
+    """What decides how a request is approved but is not part of its digest. Logged when it is submitted."""
+    flags = [[f.rule_id, f.severity, f.message, f.compliance_ref] for f in expense.risk_flags]
+    return {
+        "digest_hash": expense.digest_hash,
+        "required_quorum": expense.required_quorum,
+        "warnings_sha256": hashlib.sha256(json.dumps(flags).encode()).hexdigest(),
+    }
+
+
+_FINAL_STATUS = {
+    "REJECT_DISBURSEMENT": ExpenseStatus.REJECTED,
+    "QUORUM_REACHED_DISBURSED": ExpenseStatus.DISBURSED,
+}
+_TERMS_ACTIONS = {"PROPOSE_DISBURSEMENT", "WARNINGS_ADDED"}
+
+
+def by_expense(entries: Sequence[AuditEntry]) -> Dict[Optional[str], List[AuditEntry]]:
+    grouped: Dict[Optional[str], List[AuditEntry]] = {}
+    for entry in entries:
+        grouped.setdefault(entry.expense_id, []).append(entry)
+    return grouped
+
+
+def difference_from_log(expense: Expense, own_entries: Sequence[AuditEntry]) -> Optional[str]:
+    """Why the stored request is not the one in the log, or None. Someone who can edit the row can recompute its
+    digest, but the log still says what was submitted and decided. Whether the log itself is whole: `verify_chain`."""
+    logged_status = next((_FINAL_STATUS[e.action] for e in own_entries if e.action in _FINAL_STATUS), None)
+    is_final = expense.status in {ExpenseStatus.DISBURSED, ExpenseStatus.REJECTED, ExpenseStatus.BLOCKED}
+    if logged_status and expense.status is not logged_status:
+        return f"The audit log says that {expense.id} was already {'paid' if logged_status is ExpenseStatus.DISBURSED else 'rejected'}."
+    if is_final and not logged_status:
+        return f"The audit log does not contain a decision on {expense.id}, although its status says so."
+
+    logged = next((e.metadata for e in reversed(own_entries) if e.action in _TERMS_ACTIONS), {})
+    if logged_status and "warnings_sha256" not in logged:
+        return None  # decided by an older version, which logged less
+    current = approval_terms(expense)
+    if (
+        compute_expense_digest(expense) != expense.digest_hash
+        # A stricter quorum than logged is fine: the policy may have changed since
+        or current["required_quorum"] < logged.get("required_quorum", float("inf"))
+        or any(current[name] != logged.get(name) for name in ("digest_hash", "warnings_sha256"))
+    ):
+        return f"{expense.id} differs from what was submitted." + ("" if is_final else " Reject it and submit it again.")
+    return None
+
+
+def with_logged_payments(expenses: Sequence[Expense], entries: Sequence[AuditEntry]) -> List[Expense]:
+    """For the fraud rules: a payment that only the database calls paid does not make its account a known one."""
+    log = by_expense(entries)
+    return [
+        replace(e, status=ExpenseStatus.PENDING_REVIEW)
+        if e.status is ExpenseStatus.DISBURSED and difference_from_log(e, log.get(e.id, ()))
+        else e
+        for e in expenses
+    ]
+
+
+def key_is_logged(key: SigningKey, entries: Sequence[AuditEntry]) -> bool:
+    """Whether its owner registered exactly this key and nobody revoked it since."""
+    about = [e for e in entries if e.metadata.get("key_id") == key.id]
+    return not any(e.action == "SIGNING_KEY_REVOKED" for e in about) and any(
+        e.action == "SIGNING_KEY_REGISTERED" and e.actor_id == key.actor_id and e.metadata.get("public_key") == key.public_key
+        for e in about
+    )
+
+
 @dataclass(frozen=True)
 class ChainVerificationResult:
     valid: bool
@@ -100,6 +169,29 @@ class ChainVerificationResult:
     broken_seq_id: Optional[int] = None
     reason: Optional[str] = None
     root_hash: str = GENESIS_HASH
+
+
+@dataclass(frozen=True)
+class LedgerAnchor:
+    """The newest log entry as noted outside the database. A shortened chain is still a valid chain, so only
+    something that is not deleted with it can show that entries are missing."""
+
+    seq_id: int  # 0: nothing was logged yet, -1: the note itself is missing or unreadable
+    entry_hash: str = ""
+
+
+def verify_log(entries: Sequence[AuditEntry], anchor: LedgerAnchor) -> ChainVerificationResult:
+    """The chain, and that it still contains the entry noted outside the database."""
+    result = verify_chain(entries)
+    if not result.valid or anchor.seq_id == 0:
+        return result
+    if anchor.seq_id < 0:
+        reason = "The anchor file, which notes the newest entry outside the database, is missing or unreadable."
+    elif any(e.seq_id == anchor.seq_id and e.entry_hash == anchor.entry_hash for e in entries):
+        return result
+    else:
+        reason = f"Entry {anchor.seq_id}, as noted outside the database, is missing or different. Entries were deleted or replaced."
+    return replace(result, valid=False, broken_seq_id=max(anchor.seq_id, 0) or None, reason=reason)
 
 
 def verify_chain(entries: Sequence[AuditEntry]) -> ChainVerificationResult:

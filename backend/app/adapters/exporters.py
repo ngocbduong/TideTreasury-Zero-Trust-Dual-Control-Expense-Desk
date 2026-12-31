@@ -5,11 +5,20 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from dataclasses import asdict
 from datetime import datetime, timezone
 from typing import Sequence, Tuple
 
 from app.domain.models import AuditEntry, Expense
+
+# Where a spreadsheet may start a cell: Excel splits at commas or semicolons, depending on the country
+_FORMULA_START = re.compile(r"(^|[,;\t\r\n]\s*)(?=[=+\-@])")
+
+
+def _as_text(value: object) -> object:
+    """An apostrophe in front keeps a spreadsheet from running text as a formula."""
+    return _FORMULA_START.sub(r"\1'", value) if isinstance(value, str) else value
 
 
 class JsonEvidenceExporter:
@@ -22,6 +31,7 @@ class JsonEvidenceExporter:
         entries: Sequence[AuditEntry],
         integrity_valid: bool,
         root_hash: str,
+        mismatched: Sequence[str],
     ) -> Tuple[str, bytes]:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         payload = {
@@ -38,6 +48,7 @@ class JsonEvidenceExporter:
                 "chain_valid": integrity_valid,
                 "total_entries": len(entries),
                 "root_hash": root_hash,
+                "requests_not_matching_log": list(mismatched),
             },
             "expenses": [asdict(e) for e in expenses],
             "audit_ledger": [asdict(a) for a in entries],
@@ -55,6 +66,7 @@ class CsvEvidenceExporter:
         entries: Sequence[AuditEntry],
         integrity_valid: bool,
         root_hash: str,
+        mismatched: Sequence[str],
     ) -> Tuple[str, bytes]:
         ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         buf = io.StringIO()
@@ -62,8 +74,8 @@ class CsvEvidenceExporter:
         writer.writerow(["# TideTreasury Audit Evidence Pack", f"chain_valid={integrity_valid}", f"root_hash={root_hash}"])
         writer.writerow(["seq_id", "timestamp", "actor_id", "actor_name", "action", "expense_id", "verified", "prev_hash", "entry_hash", "details"])
         for a in entries:
-            writer.writerow([
+            writer.writerow([_as_text(value) for value in (
                 a.seq_id, a.timestamp, a.actor_id, a.actor_name, a.action,
                 a.expense_id or "", a.verified, a.prev_hash, a.entry_hash, a.details,
-            ])
+            )])
         return f"tidetreasury_audit_ledger_{ts}.csv", buf.getvalue().encode("utf-8")

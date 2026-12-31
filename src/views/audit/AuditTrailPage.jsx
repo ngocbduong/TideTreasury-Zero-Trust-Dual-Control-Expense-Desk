@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { LockIcon } from "../../icons.jsx";
-import { verifyLedger } from "../../services/signing.js";
+import { verifyLedger } from "../../services/auditLog.js";
 import { treasuryApi } from "../../services/treasuryApi.js";
 import { LedgerTable } from "../LedgerTable.jsx";
 import { PageHeader } from "../PageHeader.jsx";

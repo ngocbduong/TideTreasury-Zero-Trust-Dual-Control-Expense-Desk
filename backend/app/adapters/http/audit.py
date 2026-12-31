@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import math
 from dataclasses import asdict
-from typing import Annotated, List, Optional
+from typing import Annotated, Any, List, Optional
 
-from fastapi import APIRouter, Form, HTTPException, Response, UploadFile
+from fastapi import APIRouter, Form, HTTPException, Query, Response, UploadFile
 
 from app.adapters.file_ingestion import MAX_UPLOAD_BYTES, extract_csv_and_hash
 from app.adapters.http.access import AuditUser, ControlUser, Services
@@ -24,20 +24,38 @@ from app.adapters.http.schemas import (
     JournalScanRequest,
 )
 from app.adapters.ocr_adapter import MAX_DOC_BYTES
+from app.domain.csv_input import MAX_NUMBER
 
 router = APIRouter()
+
+# The same limits as in the JSON requests. All of them also refuse NaN and infinity
+Materiality = Annotated[float, Form(gt=0, le=MAX_NUMBER)]
+Trivial = Annotated[float, Form(ge=0, le=MAX_NUMBER)]
+Percent = Annotated[float, Form(ge=1, le=100)]
+
+
+def _readable(value: Any) -> Any:
+    """Entries of older versions may hold infinity, which JSON does not have. They cannot be changed any more."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {k: _readable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_readable(v) for v in value]
+    return value
+
 
 # ── Ledger ──────────────────────────────────────────────────────────────
 
 
 @router.get("/api/audit/ledger")
 def list_ledger(services: Services, actor: AuditUser):
-    return [asdict(a) for a in services.audit_svc.list_ledger()]
+    return [_readable(asdict(a)) for a in services.audit_svc.list_ledger()]
 
 
 @router.get("/api/audit/payloads")
-def ledger_payloads(services: Services, actor: AuditUser):
-    return services.audit_svc.ledger_payloads()
+def ledger_payloads(services: Services, actor: AuditUser, since: Annotated[int, Query(ge=1)] = 1):
+    return services.audit_svc.ledger_payloads(since)
 
 
 @router.get("/api/audit/verify")
@@ -118,7 +136,7 @@ def upload_analytical_review(
     services: Services,
     actor: AuditUser,
     benchmark: Annotated[str, Form()] = "revenue",
-    pct_threshold: Annotated[float, Form()] = 15.0,
+    pct_threshold: Percent = 15.0,
 ):
     csv_text, _ = _csv_from(file)
     return asdict(
@@ -131,8 +149,8 @@ def upload_cycle_audit(
     file: UploadFile,
     services: Services,
     actor: AuditUser,
-    performance_materiality: Annotated[float, Form(gt=0)] = 10_000.0,
-    clearly_trivial: Annotated[float, Form(ge=0)] = 500.0,
+    performance_materiality: Materiality = 10_000.0,
+    clearly_trivial: Trivial = 500.0,
     fiscal_year_end: Annotated[str, Form()] = "2026-12-31",
     selected_cycles: Annotated[Optional[str], Form()] = None,
 ):
@@ -155,9 +173,9 @@ def upload_journal_entries(
     file: UploadFile,
     services: Services,
     actor: AuditUser,
-    performance_materiality: Annotated[float, Form(gt=0)] = 10_000.0,
-    clearly_trivial: Annotated[float, Form(ge=0)] = 500.0,
-    sample_size: Annotated[int, Form()] = 5,
+    performance_materiality: Materiality = 10_000.0,
+    clearly_trivial: Trivial = 500.0,
+    sample_size: Annotated[int, Form(ge=1, le=500)] = 5,
     seed: Annotated[int, Form()] = 42,
 ):
     csv_text, raw_sha256 = _csv_from(file)
@@ -187,7 +205,7 @@ def vouch_supporting_document(
     services: Services,
     actor: AuditUser,
     expected_doc_number: Annotated[str, Form()],
-    expected_amount: Annotated[float, Form()],
+    expected_amount: Annotated[float, Form(ge=-MAX_NUMBER, le=MAX_NUMBER)],
     expected_date: Annotated[Optional[str], Form()] = None,
     expected_iban: Annotated[Optional[str], Form()] = None,
     ocr_text_override: Annotated[Optional[str], Form()] = None,
@@ -217,7 +235,7 @@ def _samples_from(raw_json: str) -> List[dict]:
         for sample in samples:
             if not isinstance(sample, dict) or not sample.get("doc_number"):
                 raise ValueError("each sample must be an object with a doc_number.")
-            if not math.isfinite(float(sample.get("amount") or 0.0)):
+            if not abs(float(sample.get("amount") or 0.0)) <= MAX_NUMBER:  # also true for NaN
                 raise ValueError("sample amount must be a finite number.")
     except (ValueError, TypeError, OverflowError, RecursionError) as exc:
         raise HTTPException(status_code=400, detail=f"Invalid mus_samples_json: {exc}") from exc

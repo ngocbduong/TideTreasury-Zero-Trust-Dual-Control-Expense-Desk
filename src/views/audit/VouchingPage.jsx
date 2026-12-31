@@ -132,6 +132,7 @@ export function VouchingPage({ audit }) {
                 <span style={{ fontSize: "0.82rem" }}>
                   Matched: <strong style={{ color: "var(--emerald-accent)" }}>{batchVouchingReport.matched_count}</strong> ·
                   Mismatch: <strong style={{ color: "var(--rose-text)" }}>{batchVouchingReport.mismatch_count}</strong> ·
+                  Needs review: <strong style={{ color: "var(--amber-accent)" }}>{batchVouchingReport.needs_review_count}</strong> ·
                   Missing: <strong style={{ color: "var(--amber-accent)" }}>{batchVouchingReport.missing_support_count}</strong>
                 </span>
               </div>

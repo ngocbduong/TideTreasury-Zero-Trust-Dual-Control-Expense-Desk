@@ -72,6 +72,7 @@ class BatchVouchingSummary:
     total_samples: int
     matched_count: int
     mismatch_count: int
+    needs_review_count: int
     missing_support_count: int
     results: List[VouchingReport]
 
@@ -401,12 +402,13 @@ class DocumentVouchingEngine:
                     )
                 )
 
-        if not mismatches:
-            verdict = "MATCHED"
-        elif any(m.severity in {"CRITICAL", "HIGH"} for m in mismatches):
+        if any(m.severity in {"CRITICAL", "HIGH"} for m in mismatches):
             verdict = "MISMATCH"
-        else:
+        elif mismatches or "IBAN" not in checked_fields:
+            # An invoice is not matched until its IBAN was compared with the books
             verdict = "NEEDS_REVIEW"
+        else:
+            verdict = "MATCHED"
 
         return VouchingReport(
             expected_doc_number=expected_doc_number,

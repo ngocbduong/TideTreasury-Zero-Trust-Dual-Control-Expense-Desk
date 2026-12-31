@@ -160,7 +160,8 @@ class VouchingService:
             results.append(replace(rep, file_sha256=digest))
 
         matched_cnt = sum(1 for r in results if r.verdict == "MATCHED")
-        mismatch_cnt = sum(1 for r in results if r.verdict in {"MISMATCH", "NEEDS_REVIEW"})
+        mismatch_cnt = sum(1 for r in results if r.verdict == "MISMATCH")
+        review_cnt = sum(1 for r in results if r.verdict == "NEEDS_REVIEW")
         missing_cnt = sum(1 for r in results if r.verdict == "MISSING_SUPPORT")
 
         with self._uow_factory() as uow:
@@ -171,13 +172,14 @@ class VouchingService:
                 expense_id=None,
                 details=(
                     f"Batch-vouched {len(documents)} invoice(s) against {len(samples)} MUS sample(s): "
-                    f"MATCHED={matched_cnt}, MISMATCH={mismatch_cnt}, MISSING={missing_cnt}."
+                    f"MATCHED={matched_cnt}, MISMATCH={mismatch_cnt}, NEEDS_REVIEW={review_cnt}, MISSING={missing_cnt}."
                 ),
                 verified=True,
                 metadata={
                     "total_samples": len(samples),
                     "matched": matched_cnt,
                     "mismatched": mismatch_cnt,
+                    "needs_review": review_cnt,
                     "missing": missing_cnt,
                 },
             )
@@ -187,6 +189,7 @@ class VouchingService:
             total_samples=len(samples),
             matched_count=matched_cnt,
             mismatch_count=mismatch_cnt,
+            needs_review_count=review_cnt,
             missing_support_count=missing_cnt,
             results=results,
         )
